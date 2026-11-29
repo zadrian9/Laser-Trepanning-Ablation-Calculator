@@ -285,13 +285,13 @@ describe('Tier 1 & Tier 2 — F1 Build/Repo/CI & F2 PWA Artifacts', () => {
     expect(viteConfig).toContain('**/*.{js,css,html,wasm,svg,png,webmanifest}');
   });
 
-  it('T1-F2-04: Workbox uses registerType prompt rather than unconditional skipWaiting', () => {
+  it('T1-F2-04: Workbox uses registerType autoUpdate with skipWaiting and clientsClaim for smooth deploys', () => {
     const viteConfig = fs.readFileSync(resolveWorkspacePath('vite.config.ts'), 'utf8');
-    expect(viteConfig).toMatch(/registerType:\s*['"]prompt['"]/);
+    expect(viteConfig).toMatch(/registerType:\s*['"]autoUpdate['"]/);
 
     const swText = fs.readFileSync(assertDeliverableExists('dist/sw.js', 'M1'), 'utf8');
-    expect(swText).toContain('SKIP_WAITING');
-    expect(swText).toContain('message');
+    expect(swText).toContain('skipWaiting');
+    expect(swText).toContain('clientsClaim');
   });
 
   it('T1-F2-05: dist/index.html links favicon and apple-touch-icon relatively with zero ./public/ prefixes', () => {

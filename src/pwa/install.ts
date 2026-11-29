@@ -1,6 +1,6 @@
 /**
  * PWA installation controller (navigator.install() with beforeinstallprompt fallback)
- * and Workbox Service Worker registration with non-blocking update toast.
+ * and auto-updating Workbox Service Worker registration.
  */
 
 import { registerSW } from 'virtual:pwa-register';
@@ -111,23 +111,8 @@ export function registerPwaServiceWorker(): void {
     return;
   }
   try {
-    const updateSW = registerSW({
-      immediate: false,
-      onNeedRefresh() {
-        showToast({
-          id: 'pwa-update',
-          variant: 'info',
-          title: 'Update Available',
-          message: 'A new version of Laser Trepanning Calculator is ready.',
-          durationMs: 0,
-          action: {
-            label: 'Reload',
-            onClick: () => {
-              void updateSW(true);
-            },
-          },
-        });
-      },
+    registerSW({
+      immediate: true,
       onOfflineReady() {
         showToast({
           id: 'pwa-offline',
@@ -135,6 +120,9 @@ export function registerPwaServiceWorker(): void {
           message: 'Ready for offline use.',
           durationMs: 4000,
         });
+      },
+      onRegisterError(error: unknown) {
+        console.warn('Service worker registration failed:', error);
       },
     });
   } catch {

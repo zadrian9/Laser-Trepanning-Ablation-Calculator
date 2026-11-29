@@ -21,7 +21,7 @@ export default defineConfig({
   },
   plugins: [
     VitePWA({
-      registerType: 'prompt',
+      registerType: 'autoUpdate',
       manifest: {
         id: basePath,
         name: 'Laser Trepanning & Ablation Calculator',
@@ -59,6 +59,8 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,wasm,svg,png,webmanifest}'],
         globIgnores: ['pwa-*.png', 'manifest.webmanifest'],
         cleanupOutdatedCaches: true,
+        skipWaiting: true,
+        clientsClaim: true,
       },
     }),
   ],
