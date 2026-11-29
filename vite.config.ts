@@ -55,6 +55,7 @@ export default defineConfig({
         ],
       },
       workbox: {
+        cacheId: 'laser-trepanning-calculator',
         globPatterns: ['**/*.{js,css,html,wasm,svg,png,webmanifest}'],
         globIgnores: ['pwa-*.png', 'manifest.webmanifest'],
         cleanupOutdatedCaches: true,

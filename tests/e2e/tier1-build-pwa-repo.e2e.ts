@@ -272,6 +272,8 @@ describe('Tier 1 & Tier 2 — F1 Build/Repo/CI & F2 PWA Artifacts', () => {
     expect(distFiles.some((f) => /^workbox-.*\.js$/.test(f))).toBe(true);
 
     expect(swText).toContain('precacheAndRoute');
+    expect(swText).toContain('setCacheNameDetails');
+    expect(swText).toContain('laser-trepanning-calculator');
     expect(swText).toContain('index.html');
     expect(swText).toContain('manifest.webmanifest');
     expect(swText).toContain('.js');
@@ -279,6 +281,7 @@ describe('Tier 1 & Tier 2 — F1 Build/Repo/CI & F2 PWA Artifacts', () => {
     expect(swText).toContain('.png');
 
     const viteConfig = fs.readFileSync(resolveWorkspacePath('vite.config.ts'), 'utf8');
+    expect(viteConfig).toMatch(/cacheId:\s*['"]laser-trepanning-calculator['"]/);
     expect(viteConfig).toContain('**/*.{js,css,html,wasm,svg,png,webmanifest}');
   });
 
