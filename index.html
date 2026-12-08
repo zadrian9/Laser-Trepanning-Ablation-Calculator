@@ -277,7 +277,7 @@
               <label for="inputStartZ">Z Focus (µm)</label>
               <input type="number" id="inputStartZ" class="form-control" value="-1100" step="50">
             </div>
-            <button type="button" id="btnAutoSolveStart" class="btn btn-sm btn-outline full-width" title="Compute recommended Start ScanDia, AOI, and Z from target hole geometry">Auto-Solve Start</button>
+            <button type="button" id="btnAutoSolveStart" class="btn btn-sm btn-outline full-width" title="Compute recommended Start ScanDia, AOI, and Z at entrance (Top)">Auto-Solve Start (Top)</button>
           </fieldset>
 
           <fieldset class="state-column">
@@ -294,7 +294,15 @@
               <label for="inputEndZ" id="labelScanheadZ">Z Focus (- toward part, µm)</label>
               <input type="number" id="inputEndZ" class="form-control" value="-1100" step="50">
             </div>
-            <button type="button" id="btnAutoSolveEnd" class="btn btn-sm btn-outline full-width" title="Compute recommended ScanDia, AOI, and Z from target hole geometry">Auto-Solve Target</button>
+            <div class="form-group">
+              <label for="selectSolveFocus">Auto-Solve Focus Z</label>
+              <select id="selectSolveFocus" class="form-control">
+                <option value="end" selected>End / Exit (Bottom)</option>
+                <option value="middle">Center / Middle</option>
+                <option value="start">Start / Entrance (Top)</option>
+              </select>
+            </div>
+            <button type="button" id="btnAutoSolveEnd" class="btn btn-sm btn-outline full-width" title="Compute recommended ScanDia, AOI, and Z at the selected focus depth">Auto-Solve Target</button>
           </fieldset>
         </div>
 
@@ -619,6 +627,7 @@
           <!-- Tab 5: 3D Precession View -->
           <div id="panelView3d" class="canvas-tab-panel" role="tabpanel" aria-labelledby="tabView3d" hidden>
             <div class="tab-subtoolbar">
+              <button type="button" id="btnPlay3d" class="btn btn-sm btn-primary" title="Animate 3D beam precession and Z descent">▶ Play 3D</button>
               <div class="orbit-scrubber">
                 <label for="sliderOrbitAngle3d">Beam Orbit:</label>
                 <input type="range" id="sliderOrbitAngle3d" class="slider slider-sm" min="0" max="360" step="0.5" value="0">

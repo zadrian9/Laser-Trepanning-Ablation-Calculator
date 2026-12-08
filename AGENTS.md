@@ -6,8 +6,8 @@
 - **Key Entry Points:**
   - `index.html`, `style.css`, `src/app.ts` — UI shell, theme, state orchestration, DOM bindings (zero dynamic `innerHTML`).
   - `src/types/physics.ts` — Canonical `Float64Array` ABI (`INPUT_LEN = 44`, `OUTPUT_FLOAT_COUNT = 139525`) shared across WASM, TS fallback, Worker, and renderers.
-  - `assembly/engine.ts` & `src/math/` — Parity-tested WASM (`f64`) kernel, pure-TS fallback (`computePhysicsTS`), constrained inverse solver (`solver.ts`), and derived process/heat-risk metrics (`process.ts`).
-  - `src/render/` — 5 interactive high-DPI Canvas renderers (`profileCanvas.ts`, `topDownCanvas.ts`, `isofluenceCanvas.ts`, `fluenceCanvas.ts`, `view3dCanvas.ts`) + `baseCanvas.ts` (including A/B recipe comparison overlays on Profile/Top-Down).
+  - `assembly/engine.ts` & `src/math/` — Parity-tested WASM (`f64`) kernel, pure-TS fallback (`computePhysicsTS`), constrained inverse solver (`solver.ts` with `start`/`middle`/`end` focus Z placement), and derived process/heat-risk metrics (`process.ts`).
+  - `src/render/` — 5 interactive high-DPI Canvas renderers (`profileCanvas.ts`, `topDownCanvas.ts`, `isofluenceCanvas.ts`, `fluenceCanvas.ts`, `view3dCanvas.ts`) + `baseCanvas.ts` (including A/B recipe comparison overlays on Profile/Top-Down, plus part-fixed Z motion, beam caustic, helical transition descent, and live precession animation in `view3dCanvas.ts`).
   - `src/state/schema.ts`, `src/state/storage.ts`, `src/state/report.ts` & `src/data/presets.ts` — Presets (including generic wavelength-aware material $F_{\text{th}}$), strict JSON validation, namespaced `localStorage` auto-save/recipes, URL hash sharing, and CSV export.
 
 ## 2. Current Status & Priorities

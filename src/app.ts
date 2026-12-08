@@ -14,10 +14,12 @@ import {
   findLaserPreset,
   findScanheadPreset,
   getMaterialThresholdForColor,
+  resolvePhysicsInput,
 } from './data/presets.ts';
 import { computePhysicsTS } from './math/engine.ts';
 import { computeProcessMetrics } from './math/process.ts';
-import { solveTrepanningState } from './math/solver.ts';
+import { solveTrepanningState, type SolveFocusPlacement } from './math/solver.ts';
+import { resolveActiveState } from './math/trepanning.ts';
 import { registerPwaServiceWorker, setupPwaInstall } from './pwa/install.ts';
 import type { CrosshairReadout } from './render/baseCanvas.ts';
 import {
@@ -147,6 +149,8 @@ export class TrepanningCalculatorApp {
   private animFrameId: number | null = null;
   private playDirection = 1;
   private isAnimComputeInFlight = false;
+  private isOrbitPlaying = false;
+  private orbitAnimFrameId: number | null = null;
   private autoSaveTimer: ReturnType<typeof setTimeout> | null = null;
   private savedRecipes: SavedRecipe[] = [];
   private compareRecipeId = '';
@@ -530,6 +534,7 @@ export class TrepanningCalculatorApp {
         this.stopAnimation();
       }
       this.syncTransitionControlsUI();
+      this.syncView3dTransitionContext();
       void this.recalculate();
     };
     radioSingle?.addEventListener('change', updateModeFromRadios);
@@ -556,10 +561,14 @@ export class TrepanningCalculatorApp {
     });
 
     document.getElementById('btnAutoSolveEnd')?.addEventListener('click', () => {
-      this.applyAutoSolve('end');
+      const solveSelect = document.getElementById('selectSolveFocus') as HTMLSelectElement | null;
+      const raw = solveSelect?.value;
+      const placement: SolveFocusPlacement =
+        raw === 'start' || raw === 'middle' || raw === 'end' ? raw : 'end';
+      this.applyAutoSolve('end', placement);
     });
     document.getElementById('btnAutoSolveStart')?.addEventListener('click', () => {
-      this.applyAutoSolve('start');
+      this.applyAutoSolve('start', 'start');
     });
 
     const scrubber = document.getElementById('sliderProgress') as HTMLInputElement | null;
@@ -852,6 +861,9 @@ export class TrepanningCalculatorApp {
     orbitSlider3d?.addEventListener('input', () => {
       onOrbitChange(Number.parseFloat(orbitSlider3d.value));
     });
+    document.getElementById('btnPlay3d')?.addEventListener('click', () => {
+      this.toggle3dAnimation();
+    });
 
     document
       .querySelectorAll<HTMLInputElement>('input[data-slice-plane]')
@@ -1090,8 +1102,8 @@ export class TrepanningCalculatorApp {
       `A/B vs "${recipeName}": Δ Spot ${fmtDelta(dSpot, 2, 'µm')} | Δ Peak Fluence ${fmtDelta(dFlu, 2, 'J/cm²')} | Δ Attack ${fmtDelta(dAng, 2, '°')}`;
   }
 
-  private applyAutoSolve(target: 'start' | 'end'): void {
-    const solved = solveTrepanningState(toCalculatorInput(this.state));
+  private applyAutoSolve(target: 'start' | 'end', placement: SolveFocusPlacement): void {
+    const solved = solveTrepanningState(toCalculatorInput(this.state), placement);
     if (target === 'start') {
       this.state.startDia_um = solved.scanDia_um;
       this.state.startAOI = solved.aoi;
@@ -1108,14 +1120,46 @@ export class TrepanningCalculatorApp {
       this.setInputValue('inputEndZ', String(solved.z));
     }
     void this.recalculate();
+    const placementLabel =
+      placement === 'start'
+        ? 'Start / Entrance'
+        : placement === 'end'
+          ? 'End / Exit'
+          : 'Center / Middle';
     showToast({
       variant: solved.feasible ? 'success' : 'warning',
       title: solved.feasible ? 'Auto-Solve Applied' : 'Best-Effort Solve Applied',
       message: solved.feasible
-        ? `Set ${target} state: Dia ${solved.scanDia_um} µm, AOI ${solved.aoi}°, Z ${solved.z} µm.`
-        : `Nozzle/wall limit reached; applied closest solution (taper Δ ≈ ${solved.taperError_um.toFixed(1)} µm).`,
+        ? `Set ${target} state (${placementLabel}, ${solved.focusDepthPct}% depth): Dia ${solved.scanDia_um} µm, AOI ${solved.aoi}°, Z ${solved.z} µm.`
+        : `Nozzle/wall limit reached; applied closest ${placementLabel} solution (taper Δ ≈ ${solved.taperError_um.toFixed(1)} µm).`,
       durationMs: 4500,
     });
+  }
+
+  private syncView3dTransitionContext(): void {
+    const resolved = resolvePhysicsInput(toCalculatorInput(this.state));
+    const startState = resolveActiveState(resolved, 0);
+    const endState = resolveActiveState(resolved, 1);
+    this.view3dRenderer.setTransitionContext({
+      stateMode: this.state.stateMode,
+      transitionProgress_pct: this.state.transitionProgress_pct,
+      direction: this.state.direction,
+      startZShift_um: startState.zShift_um,
+      endZShift_um: endState.zShift_um,
+      startRadius_um: startState.effectiveScanRadius_um,
+      endRadius_um: endState.effectiveScanRadius_um,
+    });
+  }
+
+  private setOrbitAngle(deg: number): void {
+    const wrapped = Number.isFinite(deg) ? ((deg % 360) + 360) % 360 : 0;
+    this.state.orbitAngleDeg = wrapped;
+    this.setInputValue('sliderOrbitAngle', String(wrapped));
+    this.setInputValue('sliderOrbitAngle3d', String(wrapped));
+    setText('textOrbitAngle', `${wrapped.toFixed(1)}°`);
+    setText('textOrbitAngle3d', `${wrapped.toFixed(1)}°`);
+    this.topDownRenderer.setOrbitAngleDeg(wrapped);
+    this.view3dRenderer.setOrbitAngleDeg(wrapped);
   }
 
   private scheduleAutoSave(): void {
@@ -1144,6 +1188,7 @@ export class TrepanningCalculatorApp {
     this.setInputValue('sliderProgress', String(Math.round(clamped)));
     setText('textProgress', `${clamped.toFixed(0)}%`);
     this.drawSafetyHeatmap();
+    this.syncView3dTransitionContext();
     if (!skipCompute) {
       void this.recalculate();
     }
@@ -1231,10 +1276,43 @@ export class TrepanningCalculatorApp {
     }
   }
 
+  private toggle3dAnimation(): void {
+    if (this.state.stateMode === 'transition') {
+      this.toggleAnimation();
+      return;
+    }
+    if (this.isOrbitPlaying) {
+      this.stopAnimation();
+    } else {
+      this.startOrbitAnimation();
+    }
+  }
+
+  private startOrbitAnimation(): void {
+    if (this.isOrbitPlaying) return;
+    this.isOrbitPlaying = true;
+    setText('btnPlay3d', '⏸ Pause');
+    let lastTime = performance.now();
+
+    const step = (now: number) => {
+      if (!this.isOrbitPlaying) return;
+      const dt = (now - lastTime) / 1000;
+      lastTime = now;
+      const dirSign = this.state.direction === 'CW' ? -1 : 1;
+      const nextOrbit = this.state.orbitAngleDeg + dirSign * 180 * dt;
+      this.setOrbitAngle(nextOrbit);
+      this.orbitAnimFrameId = requestAnimationFrame(step);
+    };
+
+    this.orbitAnimFrameId = requestAnimationFrame(step);
+  }
+
   private startAnimation(): void {
     if (this.isPlaying) return;
+    this.stopOrbitOnly();
     this.isPlaying = true;
     setText('btnPlayTransition', '⏸ Pause');
+    setText('btnPlay3d', '⏸ Pause');
     let lastTime = performance.now();
 
     const step = (now: number) => {
@@ -1251,6 +1329,8 @@ export class TrepanningCalculatorApp {
         next = 0;
         this.playDirection = 1;
       }
+      const dirSign = this.state.direction === 'CW' ? -1 : 1;
+      this.setOrbitAngle(this.state.orbitAngleDeg + dirSign * 360 * dt);
       this.setTransitionProgress(next, this.isAnimComputeInFlight);
       if (!this.isAnimComputeInFlight) {
         this.isAnimComputeInFlight = true;
@@ -1264,11 +1344,21 @@ export class TrepanningCalculatorApp {
     this.animFrameId = requestAnimationFrame(step);
   }
 
+  private stopOrbitOnly(): void {
+    this.isOrbitPlaying = false;
+    if (this.orbitAnimFrameId !== null) {
+      cancelAnimationFrame(this.orbitAnimFrameId);
+      this.orbitAnimFrameId = null;
+    }
+  }
+
   private stopAnimation(): void {
     const wasPlaying = this.isPlaying;
     this.isPlaying = false;
     this.isAnimComputeInFlight = false;
+    this.stopOrbitOnly();
     setText('btnPlayTransition', '▶ Play');
+    setText('btnPlay3d', '▶ Play 3D');
     if (this.animFrameId !== null) {
       cancelAnimationFrame(this.animFrameId);
       this.animFrameId = null;
@@ -1303,6 +1393,7 @@ export class TrepanningCalculatorApp {
       this.topDownRenderer.setOutput(result.output);
       this.isofluenceRenderer.setOutput(result.output);
       this.fluenceRenderer.setOutput(result.output);
+      this.syncView3dTransitionContext();
       this.view3dRenderer.setOutput(result.output);
       this.updateCompareDeltaBanner();
 
@@ -1717,6 +1808,7 @@ export class TrepanningCalculatorApp {
 
     this.updateManualPanelsVisibility();
     this.syncTransitionControlsUI();
+    this.syncView3dTransitionContext();
     this.updateDynamicLabels();
     this.tabsController?.activateTab(s.activeTab, { focus: false, notify: true });
   }

@@ -28,10 +28,21 @@ const DEFAULT_YAW_DEG = 35;
 const DEFAULT_PITCH_DEG = 24;
 const DEFAULT_ZOOM = 1.0;
 
+export interface View3dTransitionContext {
+  stateMode: 'single' | 'transition';
+  transitionProgress_pct: number;
+  direction: 'CCW' | 'CW';
+  startZShift_um: number;
+  endZShift_um: number;
+  startRadius_um: number;
+  endRadius_um: number;
+}
+
 export class View3dCanvasRenderer {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D | null;
   private output: PhysicsOutput | null = null;
+  private transitionCtx: View3dTransitionContext | null = null;
   private holeType: HoleType = 'round';
   private orbitDeg = 0;
 
@@ -144,6 +155,11 @@ export class View3dCanvasRenderer {
 
   setOutput(output: PhysicsOutput): void {
     this.output = output;
+    this.render();
+  }
+
+  setTransitionContext(ctx: View3dTransitionContext): void {
+    this.transitionCtx = ctx;
     this.render();
   }
 
@@ -311,10 +327,14 @@ export class View3dCanvasRenderer {
     const out = this.output;
     const s = out.scalars;
     const tp = out.trepanningPath;
-    const zTop = tp.planeZ[PLANE_INDEX.TOP];
-    const zBot = tp.planeZ[PLANE_INDEX.BOTTOM];
-    const zNoz1 = tp.planeZ[PLANE_INDEX.EXIT_APERTURE_1];
-    const zNoz2 = tp.planeZ[PLANE_INDEX.EXIT_APERTURE_2];
+    // Convert focus-relative planeZ to part-fixed Z coordinates so the workpiece/nozzle stay fixed
+    // while the beam waist & precession orbit move vertically along Z.
+    const zShift = s.zShift_um;
+    const zTop = tp.planeZ[PLANE_INDEX.TOP] + zShift;
+    const zBot = tp.planeZ[PLANE_INDEX.BOTTOM] + zShift;
+    const zNoz1 = tp.planeZ[PLANE_INDEX.EXIT_APERTURE_1] + zShift;
+    const zNoz2 = tp.planeZ[PLANE_INDEX.EXIT_APERTURE_2] + zShift;
+    const zFocus = tp.planeZ[PLANE_INDEX.FOCUS] + zShift;
     const zMid = (zTop + zBot) * 0.5;
 
     const maxR = Math.max(
@@ -324,7 +344,9 @@ export class View3dCanvasRenderer {
       s.nozzleApertureRadius_um,
       s.effectiveScanRadius_um + 80,
     );
-    const spanZ = Math.max(200, Math.abs(zBot - zNoz1));
+    const zMinScene = Math.min(zNoz1, zFocus);
+    const zMaxScene = Math.max(zBot, zFocus);
+    const spanZ = Math.max(200, Math.abs(zMaxScene - zMinScene));
     const baseScale = Math.min((w * 0.58) / (maxR * 2), (h * 0.68) / spanZ);
     const scale = baseScale * this.zoom;
     const cx = w * 0.5;
@@ -334,8 +356,8 @@ export class View3dCanvasRenderer {
       this.project(x, y, z, zMid, scale, cx, cy);
 
     // 1. Optical axis
-    const axTop = proj(0, 0, zNoz1 - 200);
-    const axBot = proj(0, 0, zBot + 250);
+    const axTop = proj(0, 0, zMinScene - 200);
+    const axBot = proj(0, 0, zMaxScene + 250);
     ctx.strokeStyle = p.opticalAxis;
     ctx.lineWidth = 1;
     ctx.setLineDash([4, 4]);
@@ -390,49 +412,155 @@ export class View3dCanvasRenderer {
       }
     }
 
-    // 4. Precessing Beam Center Paths on Top & Bottom planes
+    // 4. Precessing Beam Center Paths on Top, Focus (moving Z), & Bottom planes
     this.strokePathPlane3D(ctx, out, PLANE_INDEX.TOP, zTop, proj, p.sliceColors[1] ?? p.beamWaist, 1.5);
     this.strokePathPlane3D(ctx, out, PLANE_INDEX.BOTTOM, zBot, proj, p.sliceColors[5] ?? p.beamWaist, 1.5);
+    ctx.setLineDash([4, 3]);
+    this.strokePathPlane3D(ctx, out, PLANE_INDEX.FOCUS, zFocus, proj, p.warning, 2.0);
+    ctx.setLineDash([]);
 
-    // 5. Active Beam Cone at current orbit angle
+    // Helical Z-descent trajectory in Transition mode
+    if (this.transitionCtx && this.transitionCtx.stateMode === 'transition') {
+      const tc = this.transitionCtx;
+      const turns = 4;
+      const segs = 160;
+      const dirSign = tc.direction === 'CW' ? -1 : 1;
+      const progFrac = Math.max(0, Math.min(1, tc.transitionProgress_pct / 100));
+
+      ctx.strokeStyle = p.accent;
+      ctx.globalAlpha = 0.28;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      for (let i = 0; i <= segs; i++) {
+        const f = i / segs;
+        const th = dirSign * f * turns * Math.PI * 2;
+        const rH = tc.startRadius_um + f * (tc.endRadius_um - tc.startRadius_um);
+        const zH = tc.startZShift_um + f * (tc.endZShift_um - tc.startZShift_um);
+        const pt = proj(rH * Math.cos(th), rH * Math.sin(th), zH);
+        if (i === 0) ctx.moveTo(pt.sx, pt.sy);
+        else ctx.lineTo(pt.sx, pt.sy);
+      }
+      ctx.stroke();
+
+      const activeSteps = Math.max(1, Math.round(segs * progFrac));
+      ctx.globalAlpha = 0.85;
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      for (let i = 0; i <= activeSteps; i++) {
+        const f = i / segs;
+        const th = dirSign * f * turns * Math.PI * 2;
+        const rH = tc.startRadius_um + f * (tc.endRadius_um - tc.startRadius_um);
+        const zH = tc.startZShift_um + f * (tc.endZShift_um - tc.startZShift_um);
+        const pt = proj(rH * Math.cos(th), rH * Math.sin(th), zH);
+        if (i === 0) ctx.moveTo(pt.sx, pt.sy);
+        else ctx.lineTo(pt.sx, pt.sy);
+      }
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    // 5. Active Beam Cone & Caustic Envelope at current orbit angle
     const orbitIdx = orbitDegreesToIndex(this.orbitDeg);
     const clampedIdx = Math.max(0, Math.min(CONTOUR_STEPS - 1, orbitIdx));
-    const cTopBase = (PLANE_INDEX.TOP * PATH_STEPS + clampedIdx) * 2;
-    const cBotBase = (PLANE_INDEX.BOTTOM * PATH_STEPS + clampedIdx) * 2;
-    const cNoz1Base = (PLANE_INDEX.EXIT_APERTURE_1 * PATH_STEPS + clampedIdx) * 2;
+    const cFocusBase = (PLANE_INDEX.FOCUS * PATH_STEPS + clampedIdx) * 2;
 
-    const pNoz1 = proj(tp.planeCenterXY[cNoz1Base], tp.planeCenterXY[cNoz1Base + 1], zNoz1);
-    const pBot = proj(tp.planeCenterXY[cBotBase], tp.planeCenterXY[cBotBase + 1], zBot);
+    const rayPlanes = [
+      PLANE_INDEX.EXIT_APERTURE_1,
+      PLANE_INDEX.EXIT_APERTURE_2,
+      PLANE_INDEX.TOP,
+      PLANE_INDEX.FOCUS,
+      PLANE_INDEX.BOTTOM,
+    ]
+      .map((plIdx) => {
+        const zPl = tp.planeZ[plIdx] + zShift;
+        const base = (plIdx * PATH_STEPS + clampedIdx) * 2;
+        return {
+          plIdx,
+          zPl,
+          cxPl: tp.planeCenterXY[base],
+          cyPl: tp.planeCenterXY[base + 1],
+          wPl: tp.planeW[plIdx],
+          rAbl: tp.planeRAbl[plIdx],
+        };
+      })
+      .sort((a, b) => a.zPl - b.zPl);
 
-    // Draw beam waist rings along the active ray
-    for (const plIdx of [PLANE_INDEX.EXIT_APERTURE_2, PLANE_INDEX.TOP, PLANE_INDEX.BOTTOM]) {
-      const zPl = tp.planeZ[plIdx];
-      const base = (plIdx * PATH_STEPS + clampedIdx) * 2;
-      const cxPl = tp.planeCenterXY[base];
-      const cyPl = tp.planeCenterXY[base + 1];
-      const wPl = tp.planeW[plIdx];
-      const rAbl = tp.planeRAbl[plIdx];
-      if (Number.isFinite(wPl) && wPl > 0) {
-        this.strokeCircle3D(ctx, cxPl, cyPl, zPl, wPl, 32, proj, p.beamWaist, 1.4);
+    // Draw beam waist & ablation rings along the active ray
+    const yawRad = this.yawDeg * DEG_TO_RAD;
+    const perpX = Math.cos(yawRad);
+    const perpY = -Math.sin(yawRad);
+    const leftPts: Array<{ sx: number; sy: number }> = [];
+    const rightPts: Array<{ sx: number; sy: number }> = [];
+
+    for (const pl of rayPlanes) {
+      if (Number.isFinite(pl.wPl) && pl.wPl > 0) {
+        const isFocus = pl.plIdx === PLANE_INDEX.FOCUS;
+        this.strokeCircle3D(
+          ctx,
+          pl.cxPl,
+          pl.cyPl,
+          pl.zPl,
+          pl.wPl,
+          32,
+          proj,
+          p.beamWaist,
+          isFocus ? 2.0 : 1.2,
+        );
+        leftPts.push(proj(pl.cxPl - pl.wPl * perpX, pl.cyPl - pl.wPl * perpY, pl.zPl));
+        rightPts.push(proj(pl.cxPl + pl.wPl * perpX, pl.cyPl + pl.wPl * perpY, pl.zPl));
       }
-      if (Number.isFinite(rAbl) && rAbl > 0) {
-        this.strokeCircle3D(ctx, cxPl, cyPl, zPl, rAbl, 32, proj, p.ablation, 1.4);
+      if (Number.isFinite(pl.rAbl) && pl.rAbl > 0) {
+        this.strokeCircle3D(ctx, pl.cxPl, pl.cyPl, pl.zPl, pl.rAbl, 32, proj, p.ablation, 1.4);
       }
     }
 
-    // Active optical ray centerline
+    // Connect 1/e^2 caustic envelope edges across sorted Z-planes
+    if (leftPts.length >= 2) {
+      ctx.strokeStyle = p.beamWaist;
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(leftPts[0].sx, leftPts[0].sy);
+      for (let i = 1; i < leftPts.length; i++) ctx.lineTo(leftPts[i].sx, leftPts[i].sy);
+      ctx.moveTo(rightPts[0].sx, rightPts[0].sy);
+      for (let i = 1; i < rightPts.length; i++) ctx.lineTo(rightPts[i].sx, rightPts[i].sy);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    // Active optical ray centerline across sorted planes
+    const firstRay = rayPlanes[0];
+    const lastRay = rayPlanes[rayPlanes.length - 1];
+    const pRayStart = proj(firstRay.cxPl, firstRay.cyPl, firstRay.zPl);
+    const pRayEnd = proj(lastRay.cxPl, lastRay.cyPl, lastRay.zPl);
     ctx.strokeStyle = p.ablation;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(pNoz1.sx, pNoz1.sy);
-    ctx.lineTo(pBot.sx, pBot.sy);
+    ctx.moveTo(pRayStart.sx, pRayStart.sy);
+    ctx.lineTo(pRayEnd.sx, pRayEnd.sy);
     ctx.stroke();
 
-    // Suppress unused variable warning for cTopBase
-    void cTopBase;
+    // Focal waist marker dot & Focus Z callout
+    const focusX = tp.planeCenterXY[cFocusBase];
+    const focusY = tp.planeCenterXY[cFocusBase + 1];
+    const pFocus = proj(focusX, focusY, zFocus);
+    ctx.fillStyle = p.warning;
+    ctx.beginPath();
+    ctx.arc(pFocus.sx, pFocus.sy, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.fillStyle = p.warning;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`Focus Z: ${zFocus.toFixed(0)} µm`, pFocus.sx + 8, pFocus.sy);
 
     // 6. HUD Pill
-    const hud = `Yaw ${this.yawDeg.toFixed(0)}°  |  Pitch ${this.pitchDeg.toFixed(0)}°  |  Zoom ${this.zoom.toFixed(2)}×  |  Orbit ${this.orbitDeg.toFixed(0)}°`;
+    const progressPart =
+      this.transitionCtx && this.transitionCtx.stateMode === 'transition'
+        ? `  |  Progress ${this.transitionCtx.transitionProgress_pct.toFixed(0)}%`
+        : '';
+    const hud = `Yaw ${this.yawDeg.toFixed(0)}°  |  Pitch ${this.pitchDeg.toFixed(0)}°  |  Orbit ${this.orbitDeg.toFixed(0)}°  |  Focus Z ${zFocus.toFixed(0)} µm${progressPart}`;
     ctx.font = '12px system-ui, sans-serif';
     const textW = ctx.measureText(hud).width;
     ctx.fillStyle = p.pillBg;

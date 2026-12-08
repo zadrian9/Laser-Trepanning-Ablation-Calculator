@@ -943,20 +943,40 @@ describe('Metrics Formatting, Warnings & Orbit Helpers', () => {
     expect(csv).toContain('Safety,Nozzle Clipping,');
   });
 
-  it('solves feasible ScanDia, AOI, and Z from target hole geometry (Scanlab & Arges)', () => {
-    const solvedScanlab = solveTrepanningState(DEFAULT_CALCULATOR_INPUT);
-    expect(solvedScanlab.feasible).toBe(true);
-    expect(solvedScanlab.nozzleClipping).toBe(false);
-    expect(solvedScanlab.wallOvercut).toBe(false);
-    expect(solvedScanlab.scanDia_um).toBeGreaterThan(0);
+  it('solves feasible ScanDia, AOI, and Z across start, middle, and end focus placements', () => {
+    const solvedStart = solveTrepanningState(DEFAULT_CALCULATOR_INPUT, 'start');
+    const solvedMid = solveTrepanningState(DEFAULT_CALCULATOR_INPUT, 'middle');
+    const solvedEnd = solveTrepanningState(DEFAULT_CALCULATOR_INPUT, 'end');
 
-    const solvedArges = solveTrepanningState({
-      ...DEFAULT_CALCULATOR_INPUT,
-      scanheadId: 'PE2IR',
-    });
-    expect(solvedArges.feasible).toBe(true);
-    expect(solvedArges.nozzleClipping).toBe(false);
-    expect(solvedArges.wallOvercut).toBe(false);
+    for (const s of [solvedStart, solvedMid, solvedEnd]) {
+      expect(s.feasible).toBe(true);
+      expect(s.nozzleClipping).toBe(false);
+      expect(s.wallOvercut).toBe(false);
+      expect(s.scanDia_um).toBeGreaterThan(0);
+    }
+
+    // Scanlab Z is -zShift_um: start near entrance (0), middle near -1090, end near -2180
+    expect(Math.abs(solvedStart.z)).toBeLessThanOrEqual(250);
+    expect(solvedMid.z).toBeLessThan(-700);
+    expect(solvedMid.z).toBeGreaterThan(-1500);
+    expect(solvedEnd.z).toBeLessThanOrEqual(-1600);
+    expect(solvedStart.z).toBeGreaterThan(solvedMid.z);
+    expect(solvedMid.z).toBeGreaterThan(solvedEnd.z);
+
+    const argesStart = solveTrepanningState(
+      { ...DEFAULT_CALCULATOR_INPUT, scanheadId: 'PE2IR' },
+      'start',
+    );
+    const argesMid = solveTrepanningState(
+      { ...DEFAULT_CALCULATOR_INPUT, scanheadId: 'PE2IR' },
+      'middle',
+    );
+    expect(argesStart.feasible).toBe(true);
+    expect(argesStart.nozzleClipping).toBe(false);
+    expect(argesStart.wallOvercut).toBe(false);
+    expect(argesMid.feasible).toBe(true);
+    expect(argesMid.nozzleClipping).toBe(false);
+    expect(argesMid.wallOvercut).toBe(false);
   });
 
   it('computes derived process metrics (pulses/orbit, pitch, time/pass, heat risk) and accepts view3d tab', () => {
