@@ -102,6 +102,8 @@ export class ProfileCanvasRenderer extends BaseInteractiveCanvas<ProfileCanvasDa
     };
   }
 
+  private compareOutput: PhysicsOutput | null = null;
+
   getOptions(): ProfileRenderOptions {
     return {
       ...this.options,
@@ -114,6 +116,11 @@ export class ProfileCanvasRenderer extends BaseInteractiveCanvas<ProfileCanvasDa
       output,
       options: this.getOptions(),
     });
+  }
+
+  setCompareOutput(output: PhysicsOutput | null): void {
+    this.compareOutput = output;
+    this.requestRender();
   }
 
   setOptions(partial: Partial<ProfileRenderOptions>): void {
@@ -341,6 +348,16 @@ export class ProfileCanvasRenderer extends BaseInteractiveCanvas<ProfileCanvasDa
 
     if (showNozzle) {
       this.drawNozzle(ctx, s, palette, orientation, outerSpanR);
+    }
+
+    if (this.compareOutput) {
+      this.drawBeamSystem(
+        ctx,
+        this.compareOutput.trepanningProfile,
+        palette,
+        orientation,
+        true,
+      );
     }
 
     if (options.showCounterBeam) {

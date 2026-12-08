@@ -6,12 +6,12 @@
 - **Key Entry Points:**
   - `index.html`, `style.css`, `src/app.ts` — UI shell, theme, state orchestration, DOM bindings (zero dynamic `innerHTML`).
   - `src/types/physics.ts` — Canonical `Float64Array` ABI (`INPUT_LEN = 44`, `OUTPUT_FLOAT_COUNT = 139525`) shared across WASM, TS fallback, Worker, and renderers.
-  - `assembly/engine.ts` & `src/math/` — Parity-tested WASM (`f64`) kernel and pure-TS fallback (`computePhysicsTS`).
-  - `src/render/` — 4 interactive high-DPI Canvas renderers (`profileCanvas.ts`, `topDownCanvas.ts`, `isofluenceCanvas.ts`, `fluenceCanvas.ts`) + `baseCanvas.ts`.
+  - `assembly/engine.ts` & `src/math/` — Parity-tested WASM (`f64`) kernel, pure-TS fallback (`computePhysicsTS`), constrained inverse solver (`solver.ts`), and derived process/heat-risk metrics (`process.ts`).
+  - `src/render/` — 5 interactive high-DPI Canvas renderers (`profileCanvas.ts`, `topDownCanvas.ts`, `isofluenceCanvas.ts`, `fluenceCanvas.ts`, `view3dCanvas.ts`) + `baseCanvas.ts` (including A/B recipe comparison overlays on Profile/Top-Down).
   - `src/state/schema.ts`, `src/state/storage.ts`, `src/state/report.ts` & `src/data/presets.ts` — Presets (including generic wavelength-aware material $F_{\text{th}}$), strict JSON validation, namespaced `localStorage` auto-save/recipes, URL hash sharing, and CSV export.
 
 ## 2. Current Status & Priorities
-- All 64 unit/render/schema tests pass; WASM and TS fallback engines maintain strict numerical parity.
+- All 66 unit/render/schema tests pass; WASM and TS fallback engines maintain strict numerical parity.
 - Deployed to GitHub Pages via `.github/workflows/deploy.yml` (`VITE_BASE_PATH=/<repo>/`).
 
 ## 3. Key Invariants & Gotchas

@@ -91,6 +91,12 @@
           <button type="button" id="btnRenameRecipe" class="btn btn-sm btn-outline" title="Rename selected recipe">Rename</button>
           <button type="button" id="btnDeleteRecipe" class="btn btn-sm btn-outline" title="Delete selected recipe">Delete</button>
         </div>
+        <div class="form-group" style="margin-top: 0.5rem;">
+          <label for="selectCompareRecipe">Compare Recipe Overlay (A/B)</label>
+          <select id="selectCompareRecipe" class="form-control">
+            <option value="">-- None --</option>
+          </select>
+        </div>
       </section>
 
       <!-- Section 1: Equipment & Job Mode -->
@@ -271,6 +277,7 @@
               <label for="inputStartZ">Z Focus (µm)</label>
               <input type="number" id="inputStartZ" class="form-control" value="-1100" step="50">
             </div>
+            <button type="button" id="btnAutoSolveStart" class="btn btn-sm btn-outline full-width" title="Compute recommended Start ScanDia, AOI, and Z from target hole geometry">Auto-Solve Start</button>
           </fieldset>
 
           <fieldset class="state-column">
@@ -287,6 +294,7 @@
               <label for="inputEndZ" id="labelScanheadZ">Z Focus (- toward part, µm)</label>
               <input type="number" id="inputEndZ" class="form-control" value="-1100" step="50">
             </div>
+            <button type="button" id="btnAutoSolveEnd" class="btn btn-sm btn-outline full-width" title="Compute recommended ScanDia, AOI, and Z from target hole geometry">Auto-Solve Target</button>
           </fieldset>
         </div>
 
@@ -470,6 +478,8 @@
         </div>
       </div>
 
+      <div id="compareDeltaBanner" class="alert-banner alert-info" role="status" hidden></div>
+
       <!-- Canvas Card Container -->
       <section class="canvas-card" aria-label="Interactive Physics Visualizations">
         <div class="canvas-header">
@@ -486,6 +496,9 @@
             </button>
             <button type="button" id="tabFluence" class="tab-btn" role="tab" aria-selected="false" aria-controls="panelFluence" tabindex="-1" data-tab="fluence">
               Focus Energy Distribution
+            </button>
+            <button type="button" id="tabView3d" class="tab-btn" role="tab" aria-selected="false" aria-controls="panelView3d" tabindex="-1" data-tab="view3d">
+              3D Precession View
             </button>
           </div>
 
@@ -602,6 +615,21 @@
             <div class="canvas-hint">Blue Curve = Gaussian Spatial Profile (-3w₀ to +3w₀) | Red Shaded = Ablation Zone (F ≥ F_th) | Slate Shaded = Below Threshold | Red Dashed = Threshold</div>
             <div id="tableWrapFluence" class="summary-table-wrap" hidden></div>
           </div>
+
+          <!-- Tab 5: 3D Precession View -->
+          <div id="panelView3d" class="canvas-tab-panel" role="tabpanel" aria-labelledby="tabView3d" hidden>
+            <div class="tab-subtoolbar">
+              <div class="orbit-scrubber">
+                <label for="sliderOrbitAngle3d">Beam Orbit:</label>
+                <input type="range" id="sliderOrbitAngle3d" class="slider slider-sm" min="0" max="360" step="0.5" value="0">
+                <strong id="textOrbitAngle3d">0.0°</strong>
+              </div>
+              <span class="text-muted small">Drag canvas to orbit 3D camera • Scroll to zoom</span>
+            </div>
+            <canvas id="canvasView3d" aria-label="3D Precession View"></canvas>
+            <div class="canvas-hint">Purple = Target Hole Walls | Cyan = 2-Plane Nozzle Apertures | Red = Active Precessing Ray &amp; Ablation Core | Blue = 1/e² Waist</div>
+            <div id="tableWrapView3d" class="summary-table-wrap" hidden></div>
+          </div>
         </div>
       </section>
 
@@ -680,6 +708,22 @@
           <div class="metric-item">
             <div class="metric-label">Exit Aperture 2 Max R</div>
             <div class="metric-value" id="metricExitAperture2MaxR">--</div>
+          </div>
+          <div class="metric-item">
+            <div class="metric-label">Pulses / Orbit</div>
+            <div class="metric-value" id="metricPulsesPerOrbit">--</div>
+          </div>
+          <div class="metric-item">
+            <div class="metric-label">Pulse Pitch</div>
+            <div class="metric-value" id="metricPulsePitch">--</div>
+          </div>
+          <div class="metric-item">
+            <div class="metric-label">Time / Pass</div>
+            <div class="metric-value" id="metricTimePerPass">--</div>
+          </div>
+          <div class="metric-item">
+            <div class="metric-label">Heat-Accumulation Risk</div>
+            <div class="metric-value" id="metricHeatRisk">--</div>
           </div>
         </div>
       </section>

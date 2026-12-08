@@ -15,6 +15,9 @@ import {
   findScanheadPreset,
   getMaterialThresholdForColor,
 } from './data/presets.ts';
+import { computePhysicsTS } from './math/engine.ts';
+import { computeProcessMetrics } from './math/process.ts';
+import { solveTrepanningState } from './math/solver.ts';
 import { registerPwaServiceWorker, setupPwaInstall } from './pwa/install.ts';
 import type { CrosshairReadout } from './render/baseCanvas.ts';
 import {
@@ -34,6 +37,7 @@ import {
   renderSafetyHeatmap,
   type TopDownMode,
 } from './render/topDownCanvas.ts';
+import { View3dCanvasRenderer } from './render/view3dCanvas.ts';
 import { buildMetricsCsv } from './state/report.ts';
 import {
   DEFAULT_STATE,
@@ -62,6 +66,7 @@ import type {
   HoleType,
   LaserId,
   MaterialId,
+  PhysicsOutput,
   PhysicsScalars,
   ScanheadBrand,
   ScanheadId,
@@ -136,6 +141,7 @@ export class TrepanningCalculatorApp {
   private topDownRenderer!: TopDownCanvasRenderer;
   private isofluenceRenderer!: IsofluenceCanvasRenderer;
   private fluenceRenderer!: FluenceCanvasRenderer;
+  private view3dRenderer!: View3dCanvasRenderer;
 
   private isPlaying = false;
   private animFrameId: number | null = null;
@@ -143,11 +149,14 @@ export class TrepanningCalculatorApp {
   private isAnimComputeInFlight = false;
   private autoSaveTimer: ReturnType<typeof setTimeout> | null = null;
   private savedRecipes: SavedRecipe[] = [];
+  private compareRecipeId = '';
+  private compareOutput: PhysicsOutput | null = null;
   private tableOpenByTab: Record<TabId, boolean> = {
     profile: false,
     topdown: false,
     isofluence: false,
     fluence: false,
+    view3d: false,
   };
 
   constructor() {
@@ -271,6 +280,14 @@ export class TrepanningCalculatorApp {
         unitMode: this.state.fluenceUnitMode,
       },
     );
+
+    const view3dCanvas = document.getElementById('canvasView3d') as HTMLCanvasElement;
+    this.view3dRenderer = new View3dCanvasRenderer(view3dCanvas, {
+      defaultTheme: this.theme,
+      onCrosshairChange: onCrosshair('view3d'),
+    });
+    this.view3dRenderer.setHoleType(this.state.holeType);
+    this.view3dRenderer.setOrbitAngleDeg(this.state.orbitAngleDeg);
   }
 
   private initTabsAndModal(): void {
@@ -312,6 +329,7 @@ export class TrepanningCalculatorApp {
     this.topDownRenderer.setVisible(activeTab === 'topdown');
     this.isofluenceRenderer.setVisible(activeTab === 'isofluence');
     this.fluenceRenderer.setVisible(activeTab === 'fluence');
+    this.view3dRenderer.setVisible(activeTab === 'view3d');
   }
 
   private getActiveRenderer() {
@@ -324,6 +342,8 @@ export class TrepanningCalculatorApp {
         return this.isofluenceRenderer;
       case 'fluence':
         return this.fluenceRenderer;
+      case 'view3d':
+        return this.view3dRenderer;
     }
   }
 
@@ -337,6 +357,8 @@ export class TrepanningCalculatorApp {
         return document.getElementById('tableWrapIsofluence');
       case 'fluence':
         return document.getElementById('tableWrapFluence');
+      case 'view3d':
+        return document.getElementById('tableWrapView3d');
     }
   }
 
@@ -366,6 +388,9 @@ export class TrepanningCalculatorApp {
         break;
       case 'fluence':
         this.fluenceRenderer.renderSummaryTable(wrap);
+        break;
+      case 'view3d':
+        this.view3dRenderer.renderSummaryTable(wrap);
         break;
     }
   }
@@ -406,6 +431,7 @@ export class TrepanningCalculatorApp {
     this.bindSelect('selectHoleType', (val) => {
       this.state.holeType = val as HoleType;
       this.topDownRenderer.setHoleType(this.state.holeType);
+      this.view3dRenderer.setHoleType(this.state.holeType);
       this.updateDynamicLabels();
       void this.recalculate();
     });
@@ -529,6 +555,13 @@ export class TrepanningCalculatorApp {
       this.state.endZ = n;
     });
 
+    document.getElementById('btnAutoSolveEnd')?.addEventListener('click', () => {
+      this.applyAutoSolve('end');
+    });
+    document.getElementById('btnAutoSolveStart')?.addEventListener('click', () => {
+      this.applyAutoSolve('start');
+    });
+
     const scrubber = document.getElementById('sliderProgress') as HTMLInputElement | null;
     scrubber?.addEventListener('input', () => {
       const val = Number.parseFloat(scrubber.value);
@@ -615,6 +648,10 @@ export class TrepanningCalculatorApp {
         message: `Loaded recipe "${found.name}".`,
         durationMs: 2500,
       });
+    });
+
+    this.bindSelect('selectCompareRecipe', (id) => {
+      this.setCompareRecipe(id);
     });
 
     document.getElementById('btnSaveRecipe')?.addEventListener('click', () => {
@@ -799,11 +836,21 @@ export class TrepanningCalculatorApp {
     });
 
     const orbitSlider = document.getElementById('sliderOrbitAngle') as HTMLInputElement | null;
-    orbitSlider?.addEventListener('input', () => {
-      const deg = Number.parseFloat(orbitSlider.value);
+    const orbitSlider3d = document.getElementById('sliderOrbitAngle3d') as HTMLInputElement | null;
+    const onOrbitChange = (deg: number) => {
       this.state.orbitAngleDeg = Number.isFinite(deg) ? deg : 0;
+      this.setInputValue('sliderOrbitAngle', String(this.state.orbitAngleDeg));
+      this.setInputValue('sliderOrbitAngle3d', String(this.state.orbitAngleDeg));
       setText('textOrbitAngle', `${this.state.orbitAngleDeg.toFixed(1)}°`);
+      setText('textOrbitAngle3d', `${this.state.orbitAngleDeg.toFixed(1)}°`);
       this.topDownRenderer.setOrbitAngleDeg(this.state.orbitAngleDeg);
+      this.view3dRenderer.setOrbitAngleDeg(this.state.orbitAngleDeg);
+    };
+    orbitSlider?.addEventListener('input', () => {
+      onOrbitChange(Number.parseFloat(orbitSlider.value));
+    });
+    orbitSlider3d?.addEventListener('input', () => {
+      onOrbitChange(Number.parseFloat(orbitSlider3d.value));
     });
 
     document
@@ -987,6 +1034,88 @@ export class TrepanningCalculatorApp {
       ],
       selectedId,
     );
+    const compareValid = this.savedRecipes.some((r) => r.id === this.compareRecipeId);
+    if (!compareValid && this.compareRecipeId) {
+      this.setCompareRecipe('');
+    }
+    populateSelect(
+      'selectCompareRecipe',
+      [
+        { value: '', label: '-- None --' },
+        ...this.savedRecipes.map((r) => ({ value: r.id, label: r.name })),
+      ],
+      compareValid ? this.compareRecipeId : '',
+    );
+  }
+
+  private setCompareRecipe(id: string): void {
+    this.compareRecipeId = id;
+    if (!id) {
+      this.compareOutput = null;
+      this.profileRenderer.setCompareOutput(null);
+      this.topDownRenderer.setCompareOutput(null);
+      this.updateCompareDeltaBanner();
+      return;
+    }
+    const recipe = this.savedRecipes.find((r) => r.id === id);
+    if (!recipe) {
+      this.setCompareRecipe('');
+      return;
+    }
+    this.compareOutput = computePhysicsTS(toCalculatorInput(recipe.state));
+    this.profileRenderer.setCompareOutput(this.compareOutput);
+    this.topDownRenderer.setCompareOutput(this.compareOutput);
+    this.updateCompareDeltaBanner();
+  }
+
+  private updateCompareDeltaBanner(): void {
+    const banner = document.getElementById('compareDeltaBanner');
+    if (!banner) return;
+    if (!this.compareOutput || !this.lastResult) {
+      setHidden(banner, true);
+      return;
+    }
+    const cur = this.lastResult.output.scalars;
+    const ref = this.compareOutput.scalars;
+    const recipeName =
+      this.savedRecipes.find((r) => r.id === this.compareRecipeId)?.name ?? 'Recipe';
+    const dSpot = cur.spotSize_um - ref.spotSize_um;
+    const dFlu = cur.peakFluence_J_cm2 - ref.peakFluence_J_cm2;
+    const dAng = ((cur.attackAngle_rad - ref.attackAngle_rad) * 180) / Math.PI;
+    const fmtDelta = (v: number, dec: number, unit: string) =>
+      `${v >= 0 ? '+' : ''}${v.toFixed(dec)} ${unit}`;
+
+    setHidden(banner, false);
+    banner.textContent =
+      `A/B vs "${recipeName}": Δ Spot ${fmtDelta(dSpot, 2, 'µm')} | Δ Peak Fluence ${fmtDelta(dFlu, 2, 'J/cm²')} | Δ Attack ${fmtDelta(dAng, 2, '°')}`;
+  }
+
+  private applyAutoSolve(target: 'start' | 'end'): void {
+    const solved = solveTrepanningState(toCalculatorInput(this.state));
+    if (target === 'start') {
+      this.state.startDia_um = solved.scanDia_um;
+      this.state.startAOI = solved.aoi;
+      this.state.startZ = solved.z;
+      this.setInputValue('inputStartDia', String(solved.scanDia_um));
+      this.setInputValue('inputStartAOI', String(solved.aoi));
+      this.setInputValue('inputStartZ', String(solved.z));
+    } else {
+      this.state.endDia_um = solved.scanDia_um;
+      this.state.endAOI = solved.aoi;
+      this.state.endZ = solved.z;
+      this.setInputValue('inputEndDia', String(solved.scanDia_um));
+      this.setInputValue('inputEndAOI', String(solved.aoi));
+      this.setInputValue('inputEndZ', String(solved.z));
+    }
+    void this.recalculate();
+    showToast({
+      variant: solved.feasible ? 'success' : 'warning',
+      title: solved.feasible ? 'Auto-Solve Applied' : 'Best-Effort Solve Applied',
+      message: solved.feasible
+        ? `Set ${target} state: Dia ${solved.scanDia_um} µm, AOI ${solved.aoi}°, Z ${solved.z} µm.`
+        : `Nozzle/wall limit reached; applied closest solution (taper Δ ≈ ${solved.taperError_um.toFixed(1)} µm).`,
+      durationMs: 4500,
+    });
   }
 
   private scheduleAutoSave(): void {
@@ -1088,6 +1217,7 @@ export class TrepanningCalculatorApp {
     this.topDownRenderer.setTheme(theme);
     this.isofluenceRenderer.setTheme(theme);
     this.fluenceRenderer.setTheme(theme);
+    this.view3dRenderer.setTheme(theme);
     if (this.state.stateMode === 'transition') {
       this.drawSafetyHeatmap();
     }
@@ -1173,6 +1303,8 @@ export class TrepanningCalculatorApp {
       this.topDownRenderer.setOutput(result.output);
       this.isofluenceRenderer.setOutput(result.output);
       this.fluenceRenderer.setOutput(result.output);
+      this.view3dRenderer.setOutput(result.output);
+      this.updateCompareDeltaBanner();
 
       if (this.state.stateMode === 'transition') {
         this.drawSafetyHeatmap();
@@ -1273,6 +1405,12 @@ export class TrepanningCalculatorApp {
     setText('metricBeamDivergence', formatMetricNumber(s.beamDivergence_mrad, 2, 'mrad'));
     setText('metricExitAperture1MaxR', formatMetricNumber(s.exitAperture1MaxR_um, 1, 'µm'));
     setText('metricExitAperture2MaxR', formatMetricNumber(s.exitAperture2MaxR_um, 1, 'µm'));
+
+    const proc = computeProcessMetrics(s, this.state.scanSpeed_Hz, this.state.holeType);
+    setText('metricPulsesPerOrbit', formatMetricNumber(proc.pulsesPerOrbit, 0));
+    setText('metricPulsePitch', formatMetricNumber(proc.pulsePitch_um, 2, 'µm'));
+    setText('metricTimePerPass', formatMetricNumber(proc.timePerPass_ms, 2, 'ms'));
+    setText('metricHeatRisk', proc.heatAccumulationRisk);
   }
 
   private async exportActiveCanvasPng(): Promise<void> {
@@ -1447,6 +1585,8 @@ export class TrepanningCalculatorApp {
       visiblePlanes: [...this.state.visibleSlicePlanes],
     });
     this.topDownRenderer.setOrbitAngleDeg(this.state.orbitAngleDeg);
+    this.view3dRenderer.setHoleType(this.state.holeType);
+    this.view3dRenderer.setOrbitAngleDeg(this.state.orbitAngleDeg);
 
     this.isofluenceRenderer.setOptions({
       zFromFocusLookup_um: this.state.zFromFocusLookup_um,
@@ -1551,7 +1691,9 @@ export class TrepanningCalculatorApp {
     const chkNozzleRings = document.getElementById('toggleNozzleRings') as HTMLInputElement | null;
     if (chkNozzleRings) chkNozzleRings.checked = s.showNozzleRings;
     this.setInputValue('sliderOrbitAngle', String(s.orbitAngleDeg));
+    this.setInputValue('sliderOrbitAngle3d', String(s.orbitAngleDeg));
     setText('textOrbitAngle', `${s.orbitAngleDeg.toFixed(1)}°`);
+    setText('textOrbitAngle3d', `${s.orbitAngleDeg.toFixed(1)}°`);
 
     document
       .querySelectorAll<HTMLInputElement>('input[data-slice-plane]')

@@ -35,7 +35,7 @@ import type {
   StateMode,
 } from '../types/physics.ts';
 
-export type TabId = 'profile' | 'topdown' | 'isofluence' | 'fluence';
+export type TabId = 'profile' | 'topdown' | 'isofluence' | 'fluence' | 'view3d';
 
 export interface AppState extends CalculatorInput {
   orientation: ProfileOrientation;
@@ -99,7 +99,7 @@ const VALID_DIRECTIONS = new Set<Direction>(['CCW', 'CW']);
 const VALID_DIVERGENCE_MODES = new Set<DivergenceMode>(['current', 'legacy']);
 const VALID_STATE_MODES = new Set<StateMode>(['single', 'transition']);
 const VALID_ORIENTATIONS = new Set<ProfileOrientation>(['vertical', 'horizontal']);
-const VALID_TABS = new Set<TabId>(['profile', 'topdown', 'isofluence', 'fluence']);
+const VALID_TABS = new Set<TabId>(['profile', 'topdown', 'isofluence', 'fluence', 'view3d']);
 const VALID_TAB2_MODES = new Set<TopDownMode>([
   'beam_path',
   'contour_1e2',

@@ -18,6 +18,8 @@ import {
   getMaterialThresholdForColor,
 } from '../src/data/presets.ts';
 import { computePhysicsTS } from '../src/math/engine.ts';
+import { computeProcessMetrics } from '../src/math/process.ts';
+import { solveTrepanningState } from '../src/math/solver.ts';
 import { orbitDegreesToIndex } from '../src/render/topDownCanvas.ts';
 import { buildMetricsCsv } from '../src/state/report.ts';
 import {
@@ -939,5 +941,35 @@ describe('Metrics Formatting, Warnings & Orbit Helpers', () => {
     expect(csv).toContain('Equipment,Laser Source,Light Conversion Carbide IR');
     expect(csv).toContain('Optics,Peak Fluence (J/cm^2),');
     expect(csv).toContain('Safety,Nozzle Clipping,');
+  });
+
+  it('solves feasible ScanDia, AOI, and Z from target hole geometry (Scanlab & Arges)', () => {
+    const solvedScanlab = solveTrepanningState(DEFAULT_CALCULATOR_INPUT);
+    expect(solvedScanlab.feasible).toBe(true);
+    expect(solvedScanlab.nozzleClipping).toBe(false);
+    expect(solvedScanlab.wallOvercut).toBe(false);
+    expect(solvedScanlab.scanDia_um).toBeGreaterThan(0);
+
+    const solvedArges = solveTrepanningState({
+      ...DEFAULT_CALCULATOR_INPUT,
+      scanheadId: 'PE2IR',
+    });
+    expect(solvedArges.feasible).toBe(true);
+    expect(solvedArges.nozzleClipping).toBe(false);
+    expect(solvedArges.wallOvercut).toBe(false);
+  });
+
+  it('computes derived process metrics (pulses/orbit, pitch, time/pass, heat risk) and accepts view3d tab', () => {
+    const out = computePhysicsTS(toCalculatorInput(DEFAULT_STATE));
+    const proc = computeProcessMetrics(out.scalars, DEFAULT_STATE.scanSpeed_Hz, 'round');
+    expect(proc.timePerPass_ms).toBeCloseTo(20, 4); // 1000 / 50 Hz
+    expect(proc.pulsesPerOrbit).toBeCloseTo(1000, 2); // 50 kHz * 0.02 s
+    expect(proc.pulsePitch_um).toBeGreaterThan(0);
+    expect(['Low', 'Moderate', 'High']).toContain(proc.heatAccumulationRisk);
+
+    const view3dState = cloneAppState(DEFAULT_STATE);
+    view3dState.activeTab = 'view3d';
+    const res = validateAppState(view3dState);
+    expect(res.ok).toBe(true);
   });
 });

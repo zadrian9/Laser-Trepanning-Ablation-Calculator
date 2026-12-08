@@ -221,11 +221,18 @@ export class TopDownCanvasRenderer extends BaseInteractiveCanvas<TopDownCanvasDa
     };
   }
 
+  private compareOutput: PhysicsOutput | null = null;
+
   setOutput(output: PhysicsOutput): void {
     this.setData({
       output,
       options: this.getOptions(),
     });
+  }
+
+  setCompareOutput(output: PhysicsOutput | null): void {
+    this.compareOutput = output;
+    this.requestRender();
   }
 
   setOptions(partial: Partial<TopDownRenderOptions>): void {
@@ -365,6 +372,13 @@ export class TopDownCanvasRenderer extends BaseInteractiveCanvas<TopDownCanvasDa
 
     // 6 Material Depth Slices (p = 2..7)
     this.drawDepthSlices(ctx, output, options, palette);
+
+    if (this.compareOutput) {
+      ctx.save();
+      ctx.globalAlpha = 0.4;
+      this.drawDepthSlices(ctx, this.compareOutput, options, palette);
+      ctx.restore();
+    }
 
     // Active Orbit Scrubber Footprint & Beam Axis Projection
     this.drawOrbitFootprint(ctx, output, options, palette);
