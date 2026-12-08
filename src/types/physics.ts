@@ -10,6 +10,21 @@ export type ScanheadBrand = 'Arges' | 'Scanlab';
 export type Direction = 'CCW' | 'CW';
 export type DivergenceMode = 'current' | 'legacy';
 export type StateMode = 'single' | 'transition';
+export type MaterialId =
+  | 'CUSTOM'
+  | 'SS316L'
+  | 'TI6AL4V'
+  | 'WC'
+  | 'SILICON'
+  | 'ALUMINA'
+  | 'POLYIMIDE';
+
+export interface MaterialPreset {
+  readonly id: MaterialId;
+  readonly name: string;
+  readonly fthIR_J_cm2: number | null;
+  readonly fthGreen_J_cm2: number | null;
+}
 
 export type LaserId =
   | 'CHARMILLES_IR'

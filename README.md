@@ -69,7 +69,7 @@ npm run build:icons
 
 ## GitHub Pages Deployment
 
-This repository includes [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml), which automatically builds the WASM binary, runs `typecheck` and unit tests, compiles the static bundle (`base: './'`), and deploys `dist/` to GitHub Pages on every push to `main`.
+This repository includes [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml), which automatically builds the WASM binary, runs `typecheck` and unit tests, compiles the static bundle (`VITE_BASE_PATH=/<repo>/` in CI, defaulting to `./` locally), and deploys `dist/` to GitHub Pages on every push to `main`.
 
 To enable hosting on GitHub:
 1. Open your repository **Settings → Pages**.
@@ -105,4 +105,6 @@ To enable hosting on GitHub:
 
 ## License
 
-This project is licensed under the GNU Affero General Public License v3.0. See [LICENSE](LICENSE) for details.
+This project is dual-licensed:
+- **Open Source:** Licensed under the GNU Affero General Public License v3.0 (AGPL-3.0). See [LICENSE](LICENSE) for details.
+- **Commercial License:** Proprietary or closed-source commercial use requires a separate commercial license—please contact `@zadrian9`.

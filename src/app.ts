@@ -9,9 +9,11 @@ import {
   DEFAULT_GRAPH_LIMITS,
   HOLE_TYPES,
   LASER_PRESETS,
+  MATERIAL_PRESETS,
   SCANHEAD_PRESETS,
   findLaserPreset,
   findScanheadPreset,
+  getMaterialThresholdForColor,
 } from './data/presets.ts';
 import { registerPwaServiceWorker, setupPwaInstall } from './pwa/install.ts';
 import type { CrosshairReadout } from './render/baseCanvas.ts';
@@ -32,6 +34,7 @@ import {
   renderSafetyHeatmap,
   type TopDownMode,
 } from './render/topDownCanvas.ts';
+import { buildMetricsCsv } from './state/report.ts';
 import {
   DEFAULT_STATE,
   cloneAppState,
@@ -41,12 +44,24 @@ import {
   type AppState,
   type TabId,
 } from './state/schema.ts';
+import {
+  clearAutoState,
+  deleteRecipe,
+  encodeStateToUrlHash,
+  loadRecipes,
+  renameRecipe,
+  resolveInitialAppState,
+  saveAutoState,
+  saveRecipe,
+  type SavedRecipe,
+} from './state/storage.ts';
 import type {
   ColorType,
   Direction,
   DivergenceMode,
   HoleType,
   LaserId,
+  MaterialId,
   PhysicsScalars,
   ScanheadBrand,
   ScanheadId,
@@ -126,6 +141,8 @@ export class TrepanningCalculatorApp {
   private animFrameId: number | null = null;
   private playDirection = 1;
   private isAnimComputeInFlight = false;
+  private autoSaveTimer: ReturnType<typeof setTimeout> | null = null;
+  private savedRecipes: SavedRecipe[] = [];
   private tableOpenByTab: Record<TabId, boolean> = {
     profile: false,
     topdown: false,
@@ -135,10 +152,12 @@ export class TrepanningCalculatorApp {
 
   constructor() {
     this.theme = getSavedTheme();
-    this.state = cloneAppState(DEFAULT_STATE);
+    const initial = resolveInitialAppState();
+    this.state = initial.state;
     this.physicsClient = new PhysicsClient();
 
     this.initSelects();
+    this.refreshRecipeSelect();
     this.initRenderers();
     this.initTabsAndModal();
     this.bindEvents();
@@ -146,6 +165,16 @@ export class TrepanningCalculatorApp {
 
     this.applyAppTheme(this.theme);
     this.syncInputsWithState();
+    if (initial.urlError) {
+      showToast({
+        variant: 'warning',
+        title: 'Shared Link Ignored',
+        message: initial.urlError,
+        durationMs: 6000,
+      });
+    } else if (initial.source === 'url') {
+      saveAutoState(this.state);
+    }
     void this.recalculate();
   }
 
@@ -175,6 +204,18 @@ export class TrepanningCalculatorApp {
         label: h.name,
       })),
       this.state.holeType,
+    );
+
+    populateSelect(
+      'selectMaterial',
+      MATERIAL_PRESETS.map((m) => ({
+        value: m.id,
+        label:
+          m.fthIR_J_cm2 !== null
+            ? `${m.name} (IR ${m.fthIR_J_cm2} / Gr ${m.fthGreen_J_cm2} J/cm²)`
+            : m.name,
+      })),
+      this.state.materialId,
     );
   }
 
@@ -351,6 +392,7 @@ export class TrepanningCalculatorApp {
         this.setInputValue('inputDivider', String(laser.defaultDivider));
       }
       this.updateManualPanelsVisibility();
+      this.syncMaterialThresholdFromColor();
       void this.recalculate();
     });
 
@@ -379,6 +421,7 @@ export class TrepanningCalculatorApp {
     });
     this.bindSelect('selectManualLaserColor', (val) => {
       this.state.manualLaserColor = val as ColorType;
+      this.syncMaterialThresholdFromColor();
       void this.recalculate();
     });
     this.bindNumber('inputManualLaserPulseWidth', (n) => {
@@ -542,7 +585,98 @@ export class TrepanningCalculatorApp {
     this.bindOverride('overrideNozzleWD', 'nozzleWD_mm');
     this.bindOverride('overrideNozzleThick', 'nozzleThick_mm');
     this.bindOverride('overrideMaxAttack', 'maxAttackOverride_deg');
-    this.bindOverride('overrideAblationThresh', 'ablationThreshOverride_J_cm2');
+    this.bindOverride('overrideAblationThresh', 'ablationThreshOverride_J_cm2', () => {
+      if (this.state.materialId !== 'CUSTOM') {
+        this.state.materialId = 'CUSTOM';
+        this.setInputValue('selectMaterial', 'CUSTOM');
+      }
+    });
+
+    this.bindSelect('selectMaterial', (val) => {
+      this.state.materialId = val as MaterialId;
+      this.syncMaterialThresholdFromColor();
+      void this.recalculate();
+    });
+
+    // Saved Recipes
+    this.bindSelect('selectSavedRecipe', (id) => {
+      if (!id) return;
+      const found = this.savedRecipes.find((r) => r.id === id);
+      if (!found) return;
+      this.stopAnimation();
+      this.state = cloneAppState(found.state);
+      this.setInputValue('inputRecipeName', found.name);
+      this.syncInputsWithState();
+      this.syncRenderersFromState();
+      saveAutoState(this.state);
+      void this.recalculate();
+      showToast({
+        variant: 'info',
+        message: `Loaded recipe "${found.name}".`,
+        durationMs: 2500,
+      });
+    });
+
+    document.getElementById('btnSaveRecipe')?.addEventListener('click', () => {
+      const nameInput = document.getElementById('inputRecipeName') as HTMLInputElement | null;
+      const selectEl = document.getElementById('selectSavedRecipe') as HTMLSelectElement | null;
+      const rawName = nameInput?.value.trim() ?? '';
+      const name = rawName || `Recipe ${this.savedRecipes.length + 1}`;
+      const selectedId = selectEl?.value || null;
+      this.savedRecipes = saveRecipe(name, this.state, selectedId);
+      const saved = this.savedRecipes.find((r) => r.name.toLowerCase() === name.toLowerCase());
+      this.refreshRecipeSelect(saved?.id ?? '');
+      if (nameInput) nameInput.value = saved?.name ?? name;
+      showToast({
+        variant: 'success',
+        message: `Saved recipe "${saved?.name ?? name}".`,
+        durationMs: 3000,
+      });
+    });
+
+    document.getElementById('btnRenameRecipe')?.addEventListener('click', () => {
+      const selectEl = document.getElementById('selectSavedRecipe') as HTMLSelectElement | null;
+      const nameInput = document.getElementById('inputRecipeName') as HTMLInputElement | null;
+      const selectedId = selectEl?.value ?? '';
+      const newName = nameInput?.value.trim() ?? '';
+      if (!selectedId || !newName) {
+        showToast({
+          variant: 'warning',
+          message: 'Select a saved recipe and enter a new name.',
+          durationMs: 3000,
+        });
+        return;
+      }
+      this.savedRecipes = renameRecipe(selectedId, newName);
+      this.refreshRecipeSelect(selectedId);
+      showToast({
+        variant: 'success',
+        message: `Renamed recipe to "${newName}".`,
+        durationMs: 3000,
+      });
+    });
+
+    document.getElementById('btnDeleteRecipe')?.addEventListener('click', () => {
+      const selectEl = document.getElementById('selectSavedRecipe') as HTMLSelectElement | null;
+      const nameInput = document.getElementById('inputRecipeName') as HTMLInputElement | null;
+      const selectedId = selectEl?.value ?? '';
+      if (!selectedId) {
+        showToast({
+          variant: 'warning',
+          message: 'Select a saved recipe to delete.',
+          durationMs: 3000,
+        });
+        return;
+      }
+      this.savedRecipes = deleteRecipe(selectedId);
+      this.refreshRecipeSelect('');
+      if (nameInput) nameInput.value = '';
+      showToast({
+        variant: 'info',
+        message: 'Deleted saved recipe.',
+        durationMs: 2500,
+      });
+    });
 
     // Section 6: Z Lookup & Graph Limits
     const onZLookupInput = (zVal: number) => {
@@ -711,9 +845,21 @@ export class TrepanningCalculatorApp {
       this.applyAppTheme(this.theme);
     });
 
-    // Config Export / Import
+    // Config Export / Import / Share / Print / Reset
     document.getElementById('btnExportConfig')?.addEventListener('click', () => {
       this.exportConfig();
+    });
+    document.getElementById('btnExportCsv')?.addEventListener('click', () => {
+      this.exportCsv();
+    });
+    document.getElementById('btnShareUrl')?.addEventListener('click', () => {
+      void this.shareUrl();
+    });
+    document.getElementById('btnPrintReport')?.addEventListener('click', () => {
+      window.print();
+    });
+    document.getElementById('btnResetDefaults')?.addEventListener('click', () => {
+      this.resetToDefaults();
     });
     document.getElementById('btnImportConfig')?.addEventListener('click', () => {
       document.getElementById('fileImportInput')?.click();
@@ -798,6 +944,7 @@ export class TrepanningCalculatorApp {
       | 'nozzleThick_mm'
       | 'maxAttackOverride_deg'
       | 'ablationThreshOverride_J_cm2',
+    onUserEdit?: () => void,
   ): void {
     const el = document.getElementById(id) as HTMLInputElement | null;
     el?.addEventListener('input', () => {
@@ -808,8 +955,48 @@ export class TrepanningCalculatorApp {
         const parsed = Number.parseFloat(trimmed);
         this.state[prop] = Number.isFinite(parsed) ? parsed : null;
       }
+      onUserEdit?.();
       void this.recalculate();
     });
+  }
+
+  private getActiveLaserColor(): ColorType {
+    const laser = findLaserPreset(this.state.laserId);
+    return laser.isManual ? this.state.manualLaserColor : laser.color;
+  }
+
+  private syncMaterialThresholdFromColor(): void {
+    if (this.state.materialId === 'CUSTOM') return;
+    const fth = getMaterialThresholdForColor(
+      this.state.materialId,
+      this.getActiveLaserColor(),
+    );
+    if (fth !== null) {
+      this.state.ablationThreshOverride_J_cm2 = fth;
+      this.setInputValue('overrideAblationThresh', String(fth));
+    }
+  }
+
+  private refreshRecipeSelect(selectedId = ''): void {
+    this.savedRecipes = loadRecipes();
+    populateSelect(
+      'selectSavedRecipe',
+      [
+        { value: '', label: '-- Select a saved recipe --' },
+        ...this.savedRecipes.map((r) => ({ value: r.id, label: r.name })),
+      ],
+      selectedId,
+    );
+  }
+
+  private scheduleAutoSave(): void {
+    if (this.autoSaveTimer !== null) {
+      clearTimeout(this.autoSaveTimer);
+    }
+    this.autoSaveTimer = setTimeout(() => {
+      this.autoSaveTimer = null;
+      saveAutoState(this.state);
+    }, 250);
   }
 
   private setInputValue(id: string, value: string): void {
@@ -991,6 +1178,7 @@ export class TrepanningCalculatorApp {
         this.drawSafetyHeatmap();
       }
       this.refreshVisibleSummaryTable(this.state.activeTab);
+      this.scheduleAutoSave();
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Physics calculation error';
       showToast({
@@ -1121,6 +1309,83 @@ export class TrepanningCalculatorApp {
     showToast({
       variant: 'success',
       message: 'Configuration exported as JSON.',
+      durationMs: 3000,
+    });
+  }
+
+  private exportCsv(): void {
+    if (!this.lastResult) {
+      showToast({
+        variant: 'warning',
+        message: 'Physics calculation is still running; try again shortly.',
+      });
+      return;
+    }
+    const csv = buildMetricsCsv(this.state, this.lastResult.output.scalars);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `trepan-metrics-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    showToast({
+      variant: 'success',
+      message: 'Metrics and parameters exported as CSV.',
+      durationMs: 3000,
+    });
+  }
+
+  private async shareUrl(): Promise<void> {
+    const hash = encodeStateToUrlHash(this.state);
+    const shareable = `${window.location.origin}${window.location.pathname}${hash}`;
+    try {
+      window.history.replaceState(null, '', hash);
+    } catch {
+      // Ignore history errors in restricted contexts
+    }
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(shareable);
+        showToast({
+          variant: 'success',
+          message: 'Shareable link copied to clipboard.',
+          durationMs: 3500,
+        });
+        return;
+      }
+    } catch {
+      // Fall through to manual copy notice
+    }
+    showToast({
+      variant: 'info',
+      message: 'URL updated with current state; copy it from the address bar.',
+      durationMs: 4500,
+    });
+  }
+
+  private resetToDefaults(): void {
+    this.stopAnimation();
+    this.state = cloneAppState(DEFAULT_STATE);
+    clearAutoState();
+    try {
+      if (window.location.hash) {
+        window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+      }
+    } catch {
+      // Ignore history errors
+    }
+    this.setInputValue('selectSavedRecipe', '');
+    this.setInputValue('inputRecipeName', '');
+    this.syncInputsWithState();
+    this.syncRenderersFromState();
+    void this.recalculate();
+    showToast({
+      variant: 'info',
+      message: 'Reset all parameters to defaults.',
       durationMs: 3000,
     });
   }
@@ -1262,6 +1527,7 @@ export class TrepanningCalculatorApp {
     setOverrideVal('overrideNozzleWD', s.nozzleWD_mm);
     setOverrideVal('overrideNozzleThick', s.nozzleThick_mm);
     setOverrideVal('overrideMaxAttack', s.maxAttackOverride_deg);
+    this.setInputValue('selectMaterial', s.materialId);
     setOverrideVal('overrideAblationThresh', s.ablationThreshOverride_J_cm2);
 
     this.setInputValue('inputZFromFocus', String(s.zFromFocusLookup_um));

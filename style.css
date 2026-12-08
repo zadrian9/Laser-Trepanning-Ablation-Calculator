@@ -1051,6 +1051,10 @@ dialog.guide-dialog::backdrop {
   z-index: 1000;
 }
 
+.toast-region:not(:popover-open):not([data-open="true"]) {
+  display: none;
+}
+
 .toast-item {
   display: flex;
   align-items: flex-start;
@@ -1182,21 +1186,43 @@ dialog.guide-dialog::backdrop {
     color: #0f172a;
   }
 
-  .sidebar,
+  .recipe-card,
   .header-right,
   .canvas-actions,
   .tab-list,
   .tab-subtoolbar,
   .slice-toggles-bar,
+  .canvas-hint,
   #toastRegion {
     display: none !important;
   }
 
   .app-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: 300px 1fr;
+    gap: 0.75rem;
+    padding: 0.5rem;
+  }
+
+  .card,
+  .canvas-card,
+  .status-bar {
+    break-inside: avoid;
+    box-shadow: none;
   }
 
   .summary-table-wrap {
     display: block !important;
   }
+}
+
+.recipe-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.recipe-actions .form-control {
+  flex: 1 1 130px;
+  min-width: 0;
 }

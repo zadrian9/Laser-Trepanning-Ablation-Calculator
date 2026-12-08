@@ -3,6 +3,7 @@ node_modules/
 
 # Build & Vite outputs
 dist/
+dev-dist/
 .vite/
 *.tsbuildinfo
 

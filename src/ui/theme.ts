@@ -4,7 +4,8 @@
 
 export type ThemeMode = 'dark' | 'light';
 
-export const THEME_STORAGE_KEY = 'trepan_theme';
+export const THEME_STORAGE_KEY = 'laser-trepanning-calculator:theme:v1';
+const LEGACY_THEME_STORAGE_KEY = 'trepan_theme';
 
 export function getSavedTheme(
   storage: Pick<Storage, 'getItem'> | null | undefined = getDefaultStorage(),
@@ -12,7 +13,9 @@ export function getSavedTheme(
 ): ThemeMode {
   if (storage) {
     try {
-      const saved = storage.getItem(THEME_STORAGE_KEY);
+      const saved =
+        storage.getItem(THEME_STORAGE_KEY) ??
+        storage.getItem(LEGACY_THEME_STORAGE_KEY);
       if (saved === 'light' || saved === 'dark') {
         return saved;
       }

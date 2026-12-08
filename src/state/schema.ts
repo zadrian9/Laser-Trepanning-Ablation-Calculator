@@ -7,6 +7,7 @@ import {
   DEFAULT_CALCULATOR_INPUT,
   HOLE_TYPES,
   LASER_PRESETS,
+  MATERIAL_PRESETS,
   SCANHEAD_PRESETS,
 } from '../data/presets.ts';
 import type { FluenceUnitMode } from '../render/fluenceCanvas.ts';
@@ -28,6 +29,7 @@ import type {
   GraphLimits,
   HoleType,
   LaserId,
+  MaterialId,
   ScanheadBrand,
   ScanheadId,
   StateMode,
@@ -46,6 +48,7 @@ export interface AppState extends CalculatorInput {
   fluenceUnitMode: FluenceUnitMode;
   showProfileNozzle: boolean;
   profileFitMode: GraphLimitFitMode;
+  materialId: MaterialId;
 }
 
 export const DEFAULT_VISIBLE_SLICE_PLANES: readonly [
@@ -77,6 +80,7 @@ export const DEFAULT_STATE: AppState = {
   fluenceUnitMode: 'normalized',
   showProfileNozzle: true,
   profileFitMode: 'expand',
+  materialId: 'CUSTOM',
 };
 
 export type ValidationResult =
@@ -104,6 +108,7 @@ const VALID_TAB2_MODES = new Set<TopDownMode>([
 ]);
 const VALID_FLUENCE_UNITS = new Set<FluenceUnitMode>(['normalized', 'fluence']);
 const VALID_FIT_MODES = new Set<GraphLimitFitMode>(['expand', 'exact']);
+const VALID_MATERIAL_IDS = new Set<string>(MATERIAL_PRESETS.map((m) => m.id));
 
 const ISOFLUENCE_KEYS = Object.keys(
   DEFAULT_ISOFLUENCE_VISIBILITY,
@@ -179,6 +184,7 @@ const OVERRIDE_NUMBER_BOUNDS: Readonly<Record<string, NumberBound>> = {
 const OPTIONAL_UI_KEYS = new Set<string>([
   'showProfileNozzle',
   'profileFitMode',
+  'materialId',
 ]);
 
 const REQUIRED_APP_STATE_KEYS = new Set<string>(
@@ -399,6 +405,17 @@ export function validateAppState(raw: unknown): ValidationResult {
     if (parsed) profileFitMode = parsed;
   }
 
+  let materialId: MaterialId = DEFAULT_STATE.materialId;
+  if (Object.prototype.hasOwnProperty.call(raw, 'materialId')) {
+    const parsed = checkEnum<MaterialId>(
+      'materialId',
+      raw.materialId,
+      VALID_MATERIAL_IDS,
+      errors,
+    );
+    if (parsed) materialId = parsed;
+  }
+
   // Booleans
   if (typeof raw.showCounterBeam !== 'boolean') {
     errors.push(`Field 'showCounterBeam' must be a boolean`);
@@ -609,6 +626,7 @@ export function validateAppState(raw: unknown): ValidationResult {
     fluenceUnitMode: fluenceUnitMode!,
     showProfileNozzle,
     profileFitMode,
+    materialId,
   };
 
   return { ok: true, state: sanitized };

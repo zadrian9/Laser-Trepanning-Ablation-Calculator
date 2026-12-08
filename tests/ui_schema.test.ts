@@ -12,8 +12,14 @@ import {
   formatMetricNumber,
   getWarningMessages,
 } from '../src/app.ts';
-import { DEFAULT_CALCULATOR_INPUT } from '../src/data/presets.ts';
+import {
+  DEFAULT_CALCULATOR_INPUT,
+  MATERIAL_PRESETS,
+  getMaterialThresholdForColor,
+} from '../src/data/presets.ts';
+import { computePhysicsTS } from '../src/math/engine.ts';
 import { orbitDegreesToIndex } from '../src/render/topDownCanvas.ts';
+import { buildMetricsCsv } from '../src/state/report.ts';
 import {
   DEFAULT_STATE,
   cloneAppState,
@@ -22,6 +28,18 @@ import {
   toCalculatorInput,
   validateAppState,
 } from '../src/state/schema.ts';
+import {
+  clearAutoState,
+  decodeStateFromUrlHash,
+  deleteRecipe,
+  encodeStateToUrlHash,
+  loadAutoState,
+  loadRecipes,
+  renameRecipe,
+  resolveInitialAppState,
+  saveAutoState,
+  saveRecipe,
+} from '../src/state/storage.ts';
 import {
   createEl,
   populateSelect,
@@ -842,5 +860,84 @@ describe('Metrics Formatting, Warnings & Orbit Helpers', () => {
     expect(orbitDegreesToIndex(0)).toBe(0);
     expect(orbitDegreesToIndex(180)).toBe(1000);
     expect(orbitDegreesToIndex(360)).toBe(2000);
+  });
+
+  it('resolves wavelength-aware generic material ablation thresholds and preserves backward-compatible JSON import', () => {
+    expect(MATERIAL_PRESETS.length).toBeGreaterThanOrEqual(7);
+    expect(getMaterialThresholdForColor('SS316L', 'IR')).toBe(0.35);
+    expect(getMaterialThresholdForColor('SS316L', 'Green')).toBe(0.25);
+    expect(getMaterialThresholdForColor('CUSTOM', 'IR')).toBeNull();
+
+    // Legacy JSON without materialId still validates and defaults to CUSTOM
+    const legacyObj = JSON.parse(serializeAppState(DEFAULT_STATE)) as Record<string, unknown>;
+    delete legacyObj.materialId;
+    const legacyRes = parseAndValidateConfigJson(JSON.stringify(legacyObj));
+    expect(legacyRes.ok).toBe(true);
+    if (legacyRes.ok) {
+      expect(legacyRes.state.materialId).toBe('CUSTOM');
+    }
+
+    // Invalid materialId is rejected
+    const badRes = parseAndValidateConfigJson(
+      JSON.stringify({ ...legacyObj, materialId: 'UNKNOWN_MAT' }),
+    );
+    expect(badRes.ok).toBe(false);
+  });
+
+  it('supports localStorage auto-save, named recipe CRUD, and URL hash precedence', () => {
+    const map = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => void map.set(k, v),
+      removeItem: (k: string) => void map.delete(k),
+    };
+
+    const s1 = cloneAppState(DEFAULT_STATE);
+    s1.basePower_W = 55;
+    s1.materialId = 'TI6AL4V';
+    expect(saveAutoState(s1, storage)).toBe(true);
+    expect(loadAutoState(storage)?.basePower_W).toBe(55);
+    expect(loadAutoState(storage)?.materialId).toBe('TI6AL4V');
+
+    // URL hash takes precedence over storage
+    const sUrl = cloneAppState(DEFAULT_STATE);
+    sUrl.basePower_W = 72;
+    const hash = encodeStateToUrlHash(sUrl);
+    const decoded = decodeStateFromUrlHash(hash);
+    expect(decoded?.ok).toBe(true);
+
+    const fromUrl = resolveInitialAppState(hash, storage);
+    expect(fromUrl.source).toBe('url');
+    expect(fromUrl.state.basePower_W).toBe(72);
+
+    // Invalid URL hash falls back to auto-saved storage with urlError
+    const badUrl = resolveInitialAppState('#state=not-valid-base64!!!', storage);
+    expect(badUrl.source).toBe('storage');
+    expect(badUrl.state.basePower_W).toBe(55);
+    expect(badUrl.urlError).toBeTruthy();
+
+    clearAutoState(storage);
+    expect(loadAutoState(storage)).toBeNull();
+    expect(resolveInitialAppState('', storage).source).toBe('default');
+
+    // Recipe CRUD
+    let recipes = saveRecipe('Titanium Run', s1, null, storage);
+    expect(recipes).toHaveLength(1);
+    const id = recipes[0].id;
+    recipes = renameRecipe(id, 'Titanium v2', storage);
+    expect(recipes[0].name).toBe('Titanium v2');
+    expect(loadRecipes(storage)).toHaveLength(1);
+    recipes = deleteRecipe(id, storage);
+    expect(recipes).toHaveLength(0);
+  });
+
+  it('exports RFC-4180 escaped CSV report with equipment, process, optics, and safety rows', () => {
+    const out = computePhysicsTS(toCalculatorInput(DEFAULT_STATE));
+    const csv = buildMetricsCsv(DEFAULT_STATE, out.scalars);
+    const lines = csv.split('\r\n');
+    expect(lines[0]).toBe('Section,Parameter,Value');
+    expect(csv).toContain('Equipment,Laser Source,Light Conversion Carbide IR');
+    expect(csv).toContain('Optics,Peak Fluence (J/cm^2),');
+    expect(csv).toContain('Safety,Nozzle Clipping,');
   });
 });

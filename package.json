@@ -7,11 +7,14 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build:wasm": "asc assembly/engine.ts --target release --bindings raw -o src/wasm/engine.wasm",
+    "predev": "npm run build:wasm",
+    "build:wasm": "node ./node_modules/assemblyscript/bin/asc.js assembly/engine.ts --target release --bindings raw -o src/wasm/engine.wasm",
     "build:icons": "node scripts/generate-icons.mjs",
+    "prebuild": "npm run build:wasm",
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "pretest": "npm run build:wasm",
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {

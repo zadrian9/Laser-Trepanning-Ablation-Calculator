@@ -5,10 +5,13 @@
 
 import type {
   CalculatorInput,
+  ColorType,
   GraphLimits,
   HoleTypeOption,
   LaserId,
   LaserPreset,
+  MaterialId,
+  MaterialPreset,
   ResolvedPhysicsInput,
   ScanheadId,
   ScanheadPreset,
@@ -182,6 +185,28 @@ export const HOLE_TYPES: readonly HoleTypeOption[] = [
   { id: 'round', excelCode: 'RD', name: 'Round Hole' },
   { id: 'square', excelCode: 'SQ', name: 'Square Hole' },
 ];
+
+export const MATERIAL_PRESETS: readonly MaterialPreset[] = [
+  { id: 'CUSTOM', name: 'Custom / Manual', fthIR_J_cm2: null, fthGreen_J_cm2: null },
+  { id: 'SS316L', name: 'Stainless Steel 316L', fthIR_J_cm2: 0.35, fthGreen_J_cm2: 0.25 },
+  { id: 'TI6AL4V', name: 'Titanium (Ti-6Al-4V)', fthIR_J_cm2: 0.3, fthGreen_J_cm2: 0.22 },
+  { id: 'WC', name: 'Tungsten Carbide', fthIR_J_cm2: 0.45, fthGreen_J_cm2: 0.35 },
+  { id: 'SILICON', name: 'Silicon (Si)', fthIR_J_cm2: 0.25, fthGreen_J_cm2: 0.16 },
+  { id: 'ALUMINA', name: 'Alumina (Al₂O₃)', fthIR_J_cm2: 2.0, fthGreen_J_cm2: 1.5 },
+  { id: 'POLYIMIDE', name: 'Polyimide (Kapton)', fthIR_J_cm2: 0.12, fthGreen_J_cm2: 0.08 },
+];
+
+export function findMaterialPreset(id: MaterialId | string): MaterialPreset {
+  return MATERIAL_PRESETS.find((m) => m.id === id) ?? MATERIAL_PRESETS[0];
+}
+
+export function getMaterialThresholdForColor(
+  materialId: MaterialId | string,
+  color: ColorType,
+): number | null {
+  const preset = findMaterialPreset(materialId);
+  return color === 'Green' ? preset.fthGreen_J_cm2 : preset.fthIR_J_cm2;
+}
 
 export function findLaserPreset(id: LaserId | string): LaserPreset {
   const normalizedId =

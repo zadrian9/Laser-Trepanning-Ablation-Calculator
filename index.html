@@ -12,7 +12,7 @@
   <script>
     (function () {
       try {
-        var saved = localStorage.getItem('trepan_theme');
+        var saved = localStorage.getItem('laser-trepanning-calculator:theme:v1') || localStorage.getItem('trepan_theme');
         var theme = (saved === 'light' || saved === 'dark')
           ? saved
           : (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
@@ -44,10 +44,22 @@
         Technical Guide
       </button>
       <button type="button" id="btnExportConfig" class="btn btn-outline" title="Export Current Settings as JSON">
-        Export Config
+        Export JSON
+      </button>
+      <button type="button" id="btnExportCsv" class="btn btn-outline" title="Export Parameters and Computed Metrics as CSV">
+        Export CSV
+      </button>
+      <button type="button" id="btnShareUrl" class="btn btn-outline" title="Copy Shareable Link with Current Settings">
+        Share URL
+      </button>
+      <button type="button" id="btnPrintReport" class="btn btn-outline" title="Print Job Sheet">
+        Print
       </button>
       <button type="button" id="btnImportConfig" class="btn btn-outline" title="Import Settings from JSON">
         Import
+      </button>
+      <button type="button" id="btnResetDefaults" class="btn btn-outline" title="Reset All Parameters to Default State">
+        Reset
       </button>
       <input type="file" id="fileImportInput" accept=".json,application/json" hidden>
       <button type="button" id="btnToggleTheme" class="btn btn-icon" aria-label="Toggle Light or Dark Theme" aria-pressed="false" title="Toggle Light/Dark Theme">
@@ -64,6 +76,23 @@
   <div class="app-layout">
     <!-- Left Column: Controls & Parameter Inputs -->
     <aside class="sidebar" aria-label="Laser and Trepanning Parameters">
+      <!-- Saved Recipes -->
+      <section class="card recipe-card" aria-label="Saved Recipes">
+        <h2 class="card-title">Saved Recipes</h2>
+        <div class="form-group">
+          <label for="selectSavedRecipe">Load Saved Recipe</label>
+          <select id="selectSavedRecipe" class="form-control">
+            <option value="">-- Select a saved recipe --</option>
+          </select>
+        </div>
+        <div class="recipe-actions">
+          <input type="text" id="inputRecipeName" class="form-control" placeholder="Recipe name..." aria-label="Recipe name">
+          <button type="button" id="btnSaveRecipe" class="btn btn-sm btn-primary" title="Save current settings as a recipe">Save</button>
+          <button type="button" id="btnRenameRecipe" class="btn btn-sm btn-outline" title="Rename selected recipe">Rename</button>
+          <button type="button" id="btnDeleteRecipe" class="btn btn-sm btn-outline" title="Delete selected recipe">Delete</button>
+        </div>
+      </section>
+
       <!-- Section 1: Equipment & Job Mode -->
       <section class="card">
         <h2 class="card-title">1. Equipment &amp; Job Mode</h2>
@@ -370,6 +399,11 @@
           <div class="form-group">
             <label for="overrideMaxAttack">Max Attack Angle (°)</label>
             <input type="number" id="overrideMaxAttack" class="form-control" placeholder="Default" step="0.5" min="0.1" max="60">
+          </div>
+          <div class="form-group full-width">
+            <label for="selectMaterial">Material Preset (Generic F<sub>th</sub>)</label>
+            <select id="selectMaterial" class="form-control"></select>
+            <p class="text-muted small">Note: Material presets use generic/nominal ablation thresholds; verify or override below for specific alloys, surface finishes, or pulse widths.</p>
           </div>
           <div class="form-group full-width">
             <label for="overrideAblationThresh">Ablation Thresh (J/cm²)</label>

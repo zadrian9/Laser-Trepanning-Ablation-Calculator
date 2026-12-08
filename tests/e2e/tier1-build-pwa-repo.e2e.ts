@@ -211,11 +211,10 @@ describe('Tier 1 & Tier 2 — F1 Build/Repo/CI & F2 PWA Artifacts', () => {
     expect(opts.noUnusedParameters).toBe(true);
     expect(opts.noFallthroughCasesInSwitch).toBe(true);
 
-    const tscCmd = path.join(WORKSPACE_ROOT, 'node_modules', '.bin', 'tsc.cmd');
-    const result = spawnSync(tscCmd, ['--noEmit'], {
+    const tscBin = path.join(WORKSPACE_ROOT, 'node_modules', 'typescript', 'bin', 'tsc');
+    const result = spawnSync(process.execPath, [tscBin, '--noEmit'], {
       cwd: WORKSPACE_ROOT,
       encoding: 'utf8',
-      shell: true,
     });
     expect(
       result.status,
