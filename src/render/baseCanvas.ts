@@ -222,9 +222,38 @@ export const DEFAULT_LIGHT_PALETTE: Readonly<ThemePalette> = {
   ],
 };
 
-function readCssVar(style: CSSStyleDeclaration | null, name: string): string {
+function resolveLightDarkColor(raw: string, theme: ThemeMode): string {
+  const trimmed = raw.trim();
+  const match = /^light-dark\s*\(([\s\S]*)\)$/i.exec(trimmed);
+  if (!match) return trimmed;
+
+  const inner = match[1];
+  let depth = 0;
+  let splitIdx = -1;
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    if (ch === '(') depth++;
+    else if (ch === ')') depth = Math.max(0, depth - 1);
+    else if (ch === ',' && depth === 0) {
+      splitIdx = i;
+      break;
+    }
+  }
+  if (splitIdx === -1) return trimmed;
+
+  const lightVal = inner.slice(0, splitIdx).trim();
+  const darkVal = inner.slice(splitIdx + 1).trim();
+  const chosen = theme === 'light' ? lightVal : darkVal;
+  return chosen || trimmed;
+}
+
+function readCssVar(
+  style: CSSStyleDeclaration | null,
+  name: string,
+  theme: ThemeMode,
+): string {
   if (!style) return '';
-  return style.getPropertyValue(name).trim();
+  return resolveLightDarkColor(style.getPropertyValue(name), theme);
 }
 
 export function resolveThemePalette(
@@ -248,12 +277,12 @@ export function resolveThemePalette(
 
   try {
     const cs = getComputedStyle(rootEl);
-    const bg = readCssVar(cs, '--canvas-bg');
-    const grid = readCssVar(cs, '--canvas-grid');
-    const text = readCssVar(cs, '--canvas-text');
-    const textBright = readCssVar(cs, '--canvas-text-bright');
-    const accent = readCssVar(cs, '--canvas-accent');
-    const surface = readCssVar(cs, '--canvas-surface');
+    const bg = readCssVar(cs, '--canvas-bg', theme);
+    const grid = readCssVar(cs, '--canvas-grid', theme);
+    const text = readCssVar(cs, '--canvas-text', theme);
+    const textBright = readCssVar(cs, '--canvas-text-bright', theme);
+    const accent = readCssVar(cs, '--canvas-accent', theme);
+    const surface = readCssVar(cs, '--canvas-surface', theme);
     if (bg) palette.bg = bg;
     if (grid) palette.grid = grid;
     if (text) palette.text = text;

@@ -11,12 +11,13 @@
   - `src/state/schema.ts`, `src/state/storage.ts`, `src/state/report.ts` & `src/data/presets.ts` — Presets (including generic wavelength-aware material $F_{\text{th}}$), strict JSON validation, namespaced `localStorage` auto-save/recipes, URL hash sharing, and CSV export.
 
 ## 2. Current Status & Priorities
-- All 63 unit/render/schema tests pass; WASM and TS fallback engines maintain strict numerical parity.
+- All 64 unit/render/schema tests pass; WASM and TS fallback engines maintain strict numerical parity.
 - Deployed to GitHub Pages via `.github/workflows/deploy.yml` (`VITE_BASE_PATH=/<repo>/`).
 
 ## 3. Key Invariants & Gotchas
 - **WASM Binary Is Gitignored:** `src/wasm/engine.wasm` is not committed; it is rebuilt via `npm run build:wasm` (and automatically via `predev`, `prebuild`, `pretest`).
 - **WASM / TS ABI Parity:** Any change to `INPUT_LEN`, `OUTPUT_FLOAT_COUNT`, `OFFSETS`, or physics equations must be mirrored identically in `assembly/engine.ts`, `src/types/physics.ts`, and `src/math/`.
+- **Canvas Palette `light-dark()` Resolution:** `style.css` defines `--canvas-*` tokens with `light-dark(...)`; `resolveThemePalette()` in `src/render/baseCanvas.ts` must unwrap `light-dark(...)` into concrete color strings because Canvas 2D `fillStyle` ignores raw `light-dark(...)` expressions.
 - **Windows Path `&` Gotcha:** If the local workspace path contains `&` (e.g. `7_Projects & Archives`), `cmd.exe` shims in `node_modules/.bin/*.cmd` fail. Invoke tools via `node ./node_modules/...` (see commands below) when running in such paths.
 - **PWA Subpath & Cache Isolation:** `vite.config.ts` uses `cacheId: 'laser-trepanning-calculator'`, `registerType: 'autoUpdate'`, `skipWaiting: true`, `clientsClaim: true`, and `globIgnores: ['pwa-*.png', 'manifest.webmanifest']` (handled by `vite-plugin-pwa`).
 - **No `innerHTML` or `SharedArrayBuffer`:** All DOM updates use `textContent` / safe element creation (`src/ui/domHelpers.ts`); worker transfers use `Float64Array` Transferables.

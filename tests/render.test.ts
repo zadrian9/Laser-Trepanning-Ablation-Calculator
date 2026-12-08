@@ -1001,4 +1001,42 @@ describe('Tab 4 — FluenceCanvasRenderer (Chart 6)', () => {
     expect(Math.max(...curveXs)).toBeGreaterThan(490);
     renderer.destroy();
   });
+
+  it('resolves light-dark() CSS custom properties into concrete canvas colors for both themes', () => {
+    const origGetComputedStyle = globalThis.getComputedStyle;
+    const cssVars: Record<string, string> = {
+      '--canvas-bg': 'light-dark(#f8fafc, #0b1120)',
+      '--canvas-surface': 'light-dark(rgba(226, 232, 240, 0.85), rgba(30, 41, 59, 0.85))',
+      '--canvas-grid': 'light-dark(rgba(203, 213, 225, 0.72), rgba(51, 65, 85, 0.42))',
+      '--canvas-text': 'light-dark(#475569, #94a3b8)',
+      '--canvas-text-bright': 'light-dark(#0f172a, #f8fafc)',
+      '--canvas-accent': 'light-dark(#0891b2, #06b6d4)',
+    };
+    (globalThis as Record<string, unknown>).getComputedStyle = () => ({
+      getPropertyValue: (name: string) => cssVars[name] ?? '',
+    });
+
+    try {
+      const dummyEl = {} as Element;
+      const light = resolveThemePalette('light', dummyEl);
+      expect(light.bg).toBe('#f8fafc');
+      expect(light.surface).toBe('rgba(226, 232, 240, 0.85)');
+      expect(light.grid).toBe('rgba(203, 213, 225, 0.72)');
+      expect(light.text).toBe('#475569');
+      expect(light.textBright).toBe('#0f172a');
+      expect(light.accent).toBe('#0891b2');
+      expect(light.textBright).not.toBe(light.pillBg);
+
+      const dark = resolveThemePalette('dark', dummyEl);
+      expect(dark.bg).toBe('#0b1120');
+      expect(dark.surface).toBe('rgba(30, 41, 59, 0.85)');
+      expect(dark.grid).toBe('rgba(51, 65, 85, 0.42)');
+      expect(dark.text).toBe('#94a3b8');
+      expect(dark.textBright).toBe('#f8fafc');
+      expect(dark.accent).toBe('#06b6d4');
+      expect(dark.textBright).not.toBe(dark.pillBg);
+    } finally {
+      (globalThis as Record<string, unknown>).getComputedStyle = origGetComputedStyle;
+    }
+  });
 });
